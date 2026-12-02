@@ -26,6 +26,7 @@ documents = [
 async def main():
 
     embedder = HuggingFaceEmbeddings()
+    embedder.load()
 
     store = QdrantStore(
         embedder=embedder,

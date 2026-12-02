@@ -70,7 +70,7 @@ class QdrantStore:
             wait=True,
         )
     
-    async def add_documents(self, documents: dict[str]):
+    async def add_documents(self, documents: list[dict]):
         texts = [document["text"] for document in documents]
         vectors = await self.embedder.embed_documents(texts)
         
@@ -79,7 +79,7 @@ class QdrantStore:
                 document["id"], vector,
                 {
                     key: value 
-                    for key, value in documents.items() 
+                    for key, value in document.items() 
                     if key!= "id"
                 }
             ) for document, vector in zip(documents, vectors)

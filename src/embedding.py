@@ -1,17 +1,21 @@
 import os
 import asyncio
 import logging
-
-from abc import ABC, abstractmethod
-from dotenv import load_dotenv
+from pathlib import Path
 from openai import AsyncOpenAI
+from dotenv import load_dotenv
+from abc import ABC, abstractmethod
 from sentence_transformers import SentenceTransformer
 
-load_dotenv()
+load_dotenv(Path(__file__).parent.parent / ".env")
 logger = logging.getLogger(__name__)
 
 
 class EmbeddingProvider(ABC):
+    
+    @abstractmethod
+    async def load(self):
+        pass  
 
     @abstractmethod
     async def embed_documents(self, docs: list[str]) -> list[list[float]]:
@@ -58,7 +62,7 @@ class OpenAIEmbeddings(EmbeddingProvider):
                 "text-embedding-ada-002 does not support dimension reduction"
             )
 
-    def _load(self):
+    def load(self):
         if self._client is not None:
             return
 
@@ -70,7 +74,7 @@ class OpenAIEmbeddings(EmbeddingProvider):
         self._client = AsyncOpenAI(api_key=api_key)
 
     async def _create_embeddings(self, texts):
-        self._load()
+        self.load()
 
         try:
             return await self._client.embeddings.create(
@@ -107,9 +111,11 @@ class HuggingFaceEmbeddings(EmbeddingProvider):
         self._dimension = dimension
         self._model = None
 
-    def _load(self):
+    def load(self):
         if self._model is None:
             self._model = SentenceTransformer(self._model_id)
+            logger.info(f"Embedding Provider loaded with {self._model_id}"
+                        f"Execution device {self._model.device}")
 
             actual_dimension = self._model.get_embedding_dimension()
 
@@ -120,7 +126,7 @@ class HuggingFaceEmbeddings(EmbeddingProvider):
                 )
 
     async def embed_documents(self, docs: list[str]) -> list[list[float]]:
-        await asyncio.to_thread(self._load)
+        await asyncio.to_thread(self.load)
 
         embeddings = await asyncio.to_thread(
             self._model.encode_document, docs
@@ -128,7 +134,7 @@ class HuggingFaceEmbeddings(EmbeddingProvider):
         return embeddings.tolist()
 
     async def embed_query(self, query: str) -> list[float]:
-        await asyncio.to_thread(self._load)
+        await asyncio.to_thread(self.load)
 
         embedding = await asyncio.to_thread(
             self._model.encode_query, query
@@ -136,5 +142,5 @@ class HuggingFaceEmbeddings(EmbeddingProvider):
         return embedding.tolist()
 
     async def get_embedding_dimension(self) -> int:
-        await asyncio.to_thread(self._load)
+        await asyncio.to_thread(self.load)
         return self._dimension
