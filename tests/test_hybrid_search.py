@@ -134,7 +134,7 @@ async def test_postgres_search_uses_paradedb_bm25(monkeypatch):
     results = await store.search("leave policy", limit=7)
 
     assert any(
-        "CREATE EXTENSION IF NOT EXISTS pg_search" in query
+        "CREATE EXTENSION IF NOT EXISTS pg_search CASCADE" in query
         for query in observed["setup_queries"]
     )
     assert any(

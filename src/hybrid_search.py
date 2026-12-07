@@ -64,7 +64,7 @@ class PostgresBM25Store:
     async def initialize(self) -> None:
         async with await psycopg.AsyncConnection.connect(self.dsn) as connection:
             await connection.execute(
-                "CREATE EXTENSION IF NOT EXISTS pg_search"
+                "CREATE EXTENSION IF NOT EXISTS pg_search CASCADE"
             )
             await connection.execute(
                 """
