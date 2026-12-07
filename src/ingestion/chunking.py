@@ -22,13 +22,7 @@ class RecursiveChunker:
 
         self.counter = TokenCounter()
 
-        self.separators = [
-            "\n\n",
-            "\n",
-            ". ",
-            " ",
-            ""
-        ]
+        self.separators = [ "\n\n", "\n", ". ", " ", ""]
 
     def _split(
         self,
@@ -61,14 +55,9 @@ class RecursiveChunker:
         current = []
 
         for part in parts:
-
             candidate = separator.join(current + [part])
 
-            if (
-                current
-                and self.counter.count(candidate) > self.max_tokens
-            ):
-
+            if (current and self.counter.count(candidate) > self.max_tokens):
                 current_text = separator.join(current)
 
                 chunks.extend(
@@ -77,7 +66,6 @@ class RecursiveChunker:
                         separator_index + 1
                     )
                 )
-
                 current = [part]
 
             else:
@@ -90,13 +78,10 @@ class RecursiveChunker:
                     separator_index + 1
                 )
             )
-
         return chunks
 
     def chunk(self, document: ParsedDocument) -> list[DocumentChunk]:
-
         text_chunks = self._split(document.content)
-
         return [
             create_chunk(
                 document_id=document.document_id,
@@ -110,7 +95,6 @@ class RecursiveChunker:
         
 
 class SemanticChunker:
-
     def __init__(
         self,
         embedding_provider: EmbeddingProvider,
@@ -121,30 +105,24 @@ class SemanticChunker:
         self.embedding_provider = embedding_provider
         self.max_tokens = max_tokens
         self.similarity_threshold = similarity_threshold
-
         self.counter = TokenCounter()
 
     @staticmethod
     def cosine_similarity(a, b):
-
         a = np.array(a)
         b = np.array(b)
-
         denominator = np.linalg.norm(a) * np.linalg.norm(b)
 
         if denominator == 0:
             return 0.0
-
         return float(np.dot(a, b) / denominator)
 
     @staticmethod
     def _split_sentences(text: str) -> list[str]:
-
         sentences = re.split(
             r'(?<=[.!?])\s+',
             text
         )
-
         return [
             sentence.strip()
             for sentence in sentences

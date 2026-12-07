@@ -1,6 +1,9 @@
 import logging
+from typing import Sequence
+
 from qdrant_client import AsyncQdrantClient, models
 from src.embedding import EmbeddingProvider
+from src.ingestion.models import DocumentChunk
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +72,31 @@ class QdrantStore:
             points=qdrant_points,
             wait=True,
         )
+
+    async def add_chunks(
+        self,
+        chunks: Sequence[DocumentChunk],
+        embeddings: Sequence[Sequence[float]],
+    ):
+        if len(chunks) != len(embeddings):
+            raise ValueError("Each chunk must have exactly one embedding")
+
+        points = [
+            (
+                chunk.chunk_id,
+                vector,
+                {
+                    "document_id": chunk.document_id,
+                    "content": chunk.content,
+                    "chunk_index": chunk.chunk_index,
+                    "section": chunk.section,
+                    "page_numbers": chunk.page_numbers,
+                    "metadata": chunk.metadata,
+                },
+            )
+            for chunk, vector in zip(chunks, embeddings)
+        ]
+        await self.add_vectors(points)
     
     async def add_documents(self, documents: list[dict]):
         texts = [document["text"] for document in documents]
