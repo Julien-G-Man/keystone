@@ -1,8 +1,6 @@
 from types import SimpleNamespace
 
 import pytest
-from src.agentic_rag import AgenticRAG
-from src.chat_models import OllamaStructuredChatModel, OpenAIStructuredChatModel
 from src.models import (
     AnswerClaim,
     ClaimDraft,
@@ -10,6 +8,8 @@ from src.models import (
     RelevanceAssessment,
     SearchResult,
 )
+from src.rag.agentic_rag import AgenticRAG
+from src.rag.chat_models import OllamaStructuredChatModel, OpenAIStructuredChatModel
 
 
 class FakeSearcher:

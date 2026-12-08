@@ -1,0 +1,39 @@
+import pytest
+from psycopg.conninfo import conninfo_to_dict
+from pydantic import SecretStr, ValidationError
+from src.settings import Settings
+
+
+def test_settings_load_environment_values(monkeypatch):
+    monkeypatch.setenv("POSTGRES_DSN", "postgresql://db.example/agentic")
+    monkeypatch.setenv("EMBEDDING_PROVIDER", " OPENAI ")
+    monkeypatch.setenv("EMBEDDING_DIMENSION", "1024")
+    monkeypatch.setenv("CHAT_PROVIDER", " OLLAMA ")
+    monkeypatch.setenv("QDRANT_COLLECTION", "test-knowledge")
+
+    settings = Settings.from_environment()
+
+    assert settings.postgres_connection_string() == "postgresql://db.example/agentic"
+    assert settings.embedding_provider == "openai"
+    assert settings.embedding_dimension == 1024
+    assert settings.chat_provider == "ollama"
+    assert settings.qdrant_collection == "test-knowledge"
+
+
+def test_settings_build_postgres_connection_string_from_password():
+    settings = Settings(
+        postgres_password=SecretStr("p@ss word"),
+        postgres_host="postgres",
+    )
+
+    connection_details = conninfo_to_dict(
+        settings.postgres_connection_string()
+    )
+
+    assert connection_details["host"] == "postgres"
+    assert connection_details["password"] == "p@ss word"
+
+
+def test_settings_reject_invalid_embedding_dimension():
+    with pytest.raises(ValidationError):
+        Settings(embedding_dimension=0)

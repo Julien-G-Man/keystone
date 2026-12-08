@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
 import pytest
-from src.retrieval import (
+from src.rag.retrieval import (
     HybridSearcher,
     SearchResult,
     reciprocal_rank_fusion,
