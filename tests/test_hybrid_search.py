@@ -1,8 +1,7 @@
 from types import SimpleNamespace
 
 import pytest
-
-import src.hybrid_search as hybrid_search
+from src import hybrid_search
 from src.hybrid_search import (
     HybridSearcher,
     PostgresBM25Store,
@@ -13,12 +12,12 @@ from src.hybrid_search import (
 
 def test_rrf_combines_rankings_and_deduplicates_chunks():
     lexical = [
-        SearchResult("a", "alpha", 1.0),
-        SearchResult("b", "bravo", 0.5),
+        SearchResult(chunk_id="a", content="alpha", score=1.0),
+        SearchResult(chunk_id="b", content="bravo", score=0.5),
     ]
     semantic = [
-        SearchResult("b", "bravo", 0.9),
-        SearchResult("c", "charlie", 0.7),
+        SearchResult(chunk_id="b", content="bravo", score=0.9),
+        SearchResult(chunk_id="c", content="charlie", score=0.7),
     ]
 
     fused = reciprocal_rank_fusion([lexical, semantic])
@@ -31,7 +30,13 @@ def test_rrf_combines_rankings_and_deduplicates_chunks():
 async def test_hybrid_search_reranks_fused_candidates():
     class FakeBM25Store:
         async def search(self, query, limit):
-            return [SearchResult("lexical", "keyword result", 0.8)]
+            return [
+                SearchResult(
+                    chunk_id="lexical",
+                    content="keyword result",
+                    score=0.8,
+                )
+            ]
 
     class FakeVectorStore:
         async def search(self, query, limit):
@@ -81,7 +86,7 @@ async def test_hybrid_search_rejects_malformed_qdrant_payload():
         reranker=SimpleNamespace(predict=lambda query, documents: []),
     )
 
-    with pytest.raises(ValueError, match="missing its content payload"):
+    with pytest.raises(TypeError, match="missing its content payload"):
         await searcher.search("test query", limit=1, candidate_limit=1)
 
 
