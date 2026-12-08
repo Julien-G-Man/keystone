@@ -1,19 +1,12 @@
 import asyncio
 import threading
-from dataclasses import dataclass, field, replace
-from typing import Any, Protocol, Sequence
+from collections.abc import Sequence
+from typing import Any, Protocol
 
 import psycopg
 from psycopg.types.json import Jsonb
 from src.ingestion.models import DocumentChunk
-
-
-@dataclass(frozen=True)
-class SearchResult:
-    chunk_id: str
-    content: str
-    score: float
-    payload: dict[str, Any] = field(default_factory=dict)
+from src.models import SearchResult
 
 
 class Reranker(Protocol):
@@ -103,25 +96,27 @@ class PostgresBM25Store:
             for chunk in chunks
         ]
 
-        async with await psycopg.AsyncConnection.connect(self.dsn) as connection:
-            async with connection.cursor() as cursor:
-                await cursor.executemany(
-                    """
-                    INSERT INTO context_chunks (
-                        chunk_id, document_id, chunk_index, content,
-                        section, page_numbers, metadata
-                    )
-                    VALUES (%s, %s, %s, %s, %s, %s, %s)
-                    ON CONFLICT (chunk_id) DO UPDATE SET
-                        document_id = EXCLUDED.document_id,
-                        chunk_index = EXCLUDED.chunk_index,
-                        content = EXCLUDED.content,
-                        section = EXCLUDED.section,
-                        page_numbers = EXCLUDED.page_numbers,
-                        metadata = EXCLUDED.metadata
-                    """,
-                    rows,
+        async with (
+            await psycopg.AsyncConnection.connect(self.dsn) as connection,
+            connection.cursor() as cursor,
+        ):
+            await cursor.executemany(
+                """
+                INSERT INTO context_chunks (
+                    chunk_id, document_id, chunk_index, content,
+                    section, page_numbers, metadata
                 )
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (chunk_id) DO UPDATE SET
+                    document_id = EXCLUDED.document_id,
+                    chunk_index = EXCLUDED.chunk_index,
+                    content = EXCLUDED.content,
+                    section = EXCLUDED.section,
+                    page_numbers = EXCLUDED.page_numbers,
+                    metadata = EXCLUDED.metadata
+                """,
+                rows,
+            )
 
     async def search(self, query: str, limit: int = 30) -> list[SearchResult]:
         if not query.strip():
@@ -129,22 +124,24 @@ class PostgresBM25Store:
         if limit < 1:
             raise ValueError("Search limit must be positive")
 
-        async with await psycopg.AsyncConnection.connect(self.dsn) as connection:
-            async with connection.cursor() as cursor:
-                await cursor.execute(
-                    """
-                    SELECT
-                        chunk_id, document_id, chunk_index, content,
-                        section, page_numbers, metadata,
-                        pdb.score(chunk_id) AS score
-                    FROM context_chunks
-                    WHERE content ||| %s
-                    ORDER BY score DESC, chunk_id
-                    LIMIT %s
-                    """,
-                    (query, limit),
-                )
-                rows = await cursor.fetchall()
+        async with (
+            await psycopg.AsyncConnection.connect(self.dsn) as connection,
+            connection.cursor() as cursor,
+        ):
+            await cursor.execute(
+                """
+                SELECT
+                    chunk_id, document_id, chunk_index, content,
+                    section, page_numbers, metadata,
+                    pdb.score(chunk_id) AS score
+                FROM context_chunks
+                WHERE content ||| %s
+                ORDER BY score DESC, chunk_id
+                LIMIT %s
+                """,
+                (query, limit),
+            )
+            rows = await cursor.fetchall()
 
         return [
             SearchResult(
@@ -180,11 +177,12 @@ def reciprocal_rank_fusion(
             contribution = 1.0 / (rank_constant + rank)
             existing = fused.get(result.chunk_id)
             if existing is None:
-                fused[result.chunk_id] = replace(result, score=contribution)
+                fused[result.chunk_id] = result.model_copy(
+                    update={"score": contribution}
+                )
             else:
-                fused[result.chunk_id] = replace(
-                    existing,
-                    score=existing.score + contribution,
+                fused[result.chunk_id] = existing.model_copy(
+                    update={"score": existing.score + contribution}
                 )
 
     return sorted(
@@ -228,7 +226,7 @@ class HybridSearcher:
             if not isinstance(payload, dict) or not isinstance(
                 payload.get("content"), str
             ):
-                raise ValueError(
+                raise TypeError(
                     f"Qdrant point {point.id} is missing its content payload"
                 )
             vector_results.append(
@@ -255,7 +253,7 @@ class HybridSearcher:
             raise ValueError("Reranker must return one score per candidate")
 
         reranked = [
-            replace(result, score=float(score))
+            result.model_copy(update={"score": float(score)})
             for result, score in zip(candidates, scores)
         ]
         return sorted(
