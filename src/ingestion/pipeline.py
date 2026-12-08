@@ -2,7 +2,7 @@ import asyncio
 from collections.abc import Sequence
 from typing import Protocol
 
-from src.embedding import EmbeddingProvider
+from src.embeddings import EmbeddingProvider
 from src.ingestion.chunking import DocumentChunker
 from src.ingestion.models import DocumentChunk, IngestionResult
 from src.ingestion.parsing import DocumentParser

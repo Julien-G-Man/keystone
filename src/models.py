@@ -14,6 +14,19 @@ class SearchResult(BaseModel):
     payload: dict[str, Any] = Field(default_factory=dict)
 
 
+class AgenticRAGRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    question: str = Field(min_length=1)
+
+    @field_validator("question")
+    @classmethod
+    def normalize_question(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Question must not be empty")
+        return value
+
+
 class RelevanceAssessment(BaseModel):
     model_config = ConfigDict(extra="forbid")
     relevant_chunk_ids: list[str]

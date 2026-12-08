@@ -1,7 +1,7 @@
 import re
 import numpy as np
 from abc import ABC, abstractmethod
-from src.embedding import EmbeddingProvider
+from src.embeddings import EmbeddingProvider
 from src.ingestion.utils import TokenCounter, create_chunk
 from src.ingestion.models import DocumentChunk, ParsedDocument
 

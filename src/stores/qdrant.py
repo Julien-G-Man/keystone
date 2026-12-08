@@ -2,7 +2,7 @@ import logging
 from typing import Sequence
 
 from qdrant_client import AsyncQdrantClient, models
-from src.embedding import EmbeddingProvider
+from src.embeddings import EmbeddingProvider
 from src.ingestion.models import DocumentChunk
 
 logger = logging.getLogger(__name__)

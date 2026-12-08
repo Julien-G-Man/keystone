@@ -1,10 +1,11 @@
-import os
 import asyncio
 import logging
-from pathlib import Path
-from openai import AsyncOpenAI
-from dotenv import load_dotenv
+import os
 from abc import ABC, abstractmethod
+from pathlib import Path
+
+from dotenv import load_dotenv
+from openai import AsyncOpenAI
 from sentence_transformers import SentenceTransformer
 
 load_dotenv(Path(__file__).parent.parent / ".env")
@@ -98,6 +99,11 @@ class OpenAIEmbeddings(EmbeddingProvider):
 
     async def get_embedding_dimension(self) -> int:
         return self._dimension
+
+    async def close(self) -> None:
+        if self._client is not None:
+            await self._client.close()
+            self._client = None
 
 
 class HuggingFaceEmbeddings(EmbeddingProvider):
