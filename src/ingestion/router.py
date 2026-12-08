@@ -1,28 +1,23 @@
-from src.ingestion.utils import save_upload
-from src.ingestion.pipeline import Ingester
+from pathlib import Path
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, File, UploadFile
+from src.ingestion.dependencies import get_ingester
 from src.ingestion.models import IngestionResult
-from fastapi import APIRouter, UploadFile, File, HTTPException
+from src.ingestion.pipeline import Ingester
+from src.ingestion.utils import save_upload
 
 router = APIRouter()
 
-ingester = Ingester()
 
-@router.post("/documents/ingest")
+@router.post("/documents/ingest", response_model=IngestionResult)
 async def ingest_document(
-    file: UploadFile = File(...),
-    strategy: str = "structural"
-):
-
-    # Save uploaded file to temporary/permanent storage.
+    file: Annotated[UploadFile, File()],
+    ingester: Annotated[Ingester, Depends(get_ingester)],
+    strategy: str = "structural",
+) -> IngestionResult:
     file_path = await save_upload(file)
-
-    result = await ingester.ingest(
-        file_path=file_path,
-        strategy=strategy
-    )
-
-    return IngestionResult(
-        document_id=result.document_id,
-        chunks_created=result.chunks_created,
-        strategy=result.strategy
-    )
+    try:
+        return await ingester.ingest(file_path=file_path, strategy=strategy)
+    finally:
+        Path(file_path).unlink(missing_ok=True)

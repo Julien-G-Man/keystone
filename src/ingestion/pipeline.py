@@ -1,10 +1,26 @@
 import asyncio
-from src.vector_store import QdrantStore
+from collections.abc import Sequence
+from typing import Protocol
+
 from src.embedding import EmbeddingProvider
-from src.ingestion.parsing import DocumentParser
 from src.ingestion.chunking import DocumentChunker
-from src.ingestion.models import IngestionResult
-from src.hybrid_search import PostgresBM25Store
+from src.ingestion.models import DocumentChunk, IngestionResult
+from src.ingestion.parsing import DocumentParser
+
+
+class VectorChunkWriter(Protocol):
+    async def add_chunks(
+        self,
+        chunks: Sequence[DocumentChunk],
+        embeddings: Sequence[Sequence[float]],
+    ) -> None:
+        ...
+
+
+class BM25ChunkWriter(Protocol):
+    async def upsert_chunks(self, chunks: Sequence[DocumentChunk]) -> None:
+        ...
+
 
 class Ingester:
     def __init__(
@@ -12,8 +28,8 @@ class Ingester:
         parser: DocumentParser,
         chunkers: dict[str, DocumentChunker],
         embedding_provider: EmbeddingProvider,
-        vector_store: QdrantStore,
-        bm25_store: PostgresBM25Store | None = None,
+        vector_store: VectorChunkWriter,
+        bm25_store: BM25ChunkWriter,
     ):
         self.parser = parser
         self.chunkers = chunkers
@@ -43,8 +59,7 @@ class Ingester:
             embeddings = await self.embedding_provider.embed_documents(texts)
 
             await self.vector_store.add_chunks(chunks, embeddings)
-            if self.bm25_store is not None:
-                await self.bm25_store.upsert_chunks(chunks)
+            await self.bm25_store.upsert_chunks(chunks)
 
         return IngestionResult(
             document_id=document.document_id,

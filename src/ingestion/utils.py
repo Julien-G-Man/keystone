@@ -1,5 +1,9 @@
-import tiktoken
+import tempfile
+from pathlib import Path
 from uuid import uuid4
+
+import tiktoken
+from fastapi import UploadFile
 from src.ingestion.models import DocumentChunk
 
 
@@ -60,5 +64,25 @@ def create_chunk(
     )
     
     
-def save_upload(file):
-    return
+async def save_upload(file: UploadFile) -> str:
+    suffix = Path(file.filename or "").suffix
+    file_path = None
+
+    try:
+        with tempfile.NamedTemporaryFile(
+            prefix="agentic-upload-",
+            suffix=suffix,
+            delete=False,
+        ) as temporary_file:
+            file_path = temporary_file.name
+            while content := await file.read(1024 * 1024):
+                temporary_file.write(content)
+    except Exception:
+        if file_path is not None:
+            Path(file_path).unlink(missing_ok=True)
+        raise
+
+    if file_path is None:
+        raise RuntimeError("Temporary upload file was not created")
+
+    return file_path
