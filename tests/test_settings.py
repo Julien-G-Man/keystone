@@ -10,6 +10,8 @@ def test_settings_load_environment_values(monkeypatch):
     monkeypatch.setenv("EMBEDDING_DIMENSION", "1024")
     monkeypatch.setenv("CHAT_PROVIDER", " OLLAMA ")
     monkeypatch.setenv("QDRANT_COLLECTION", "test-knowledge")
+    monkeypatch.setenv("REDIS_SESSION_TTL_SECONDS", "123")
+    monkeypatch.setenv("MEMORY_SUMMARY_INTERVAL_TURNS", "2")
 
     settings = Settings.from_environment()
 
@@ -18,6 +20,8 @@ def test_settings_load_environment_values(monkeypatch):
     assert settings.embedding_dimension == 1024
     assert settings.chat_provider == "ollama"
     assert settings.qdrant_collection == "test-knowledge"
+    assert settings.redis_session_ttl_seconds == 123
+    assert settings.memory_summary_interval_turns == 2
 
 
 def test_settings_build_postgres_connection_string_from_password():
@@ -37,3 +41,5 @@ def test_settings_build_postgres_connection_string_from_password():
 def test_settings_reject_invalid_embedding_dimension():
     with pytest.raises(ValidationError):
         Settings(embedding_dimension=0)
+    with pytest.raises(ValidationError):
+        Settings(embedding_dimension=4_001)

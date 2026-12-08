@@ -11,6 +11,10 @@ def test_app_composes_services_and_serves_answer_route(monkeypatch):
         async def close(self):
             events.append("chat.close")
 
+    class FakeEmbedder:
+        async def get_embedding_dimension(self):
+            return 384
+
     class FakeQdrantStore:
         def __init__(self, **kwargs):
             self.kwargs = kwargs
@@ -23,6 +27,21 @@ def test_app_composes_services_and_serves_answer_route(monkeypatch):
 
         async def close(self):
             events.append("qdrant.close")
+
+    class FakePgVectorMemoryStore:
+        def __init__(self, dsn, embedding_dimension):
+            self.dsn = dsn
+            self.embedding_dimension = embedding_dimension
+
+        async def initialize(self):
+            events.append("pgvector.initialize")
+
+    class FakeRedisClient:
+        async def ping(self):
+            events.append("redis.ping")
+
+        async def aclose(self):
+            events.append("redis.close")
 
     class FakeBM25Store:
         def __init__(self, dsn):
@@ -46,10 +65,16 @@ def test_app_composes_services_and_serves_answer_route(monkeypatch):
                 abstained=True,
             )
 
-    monkeypatch.setattr(main, "_embedding_provider", lambda settings: object())
+    monkeypatch.setattr(main, "_embedding_provider", lambda settings: FakeEmbedder())
     monkeypatch.setattr(main, "_chat_model", lambda settings: FakeChatModel())
     monkeypatch.setattr(main, "QdrantStore", FakeQdrantStore)
     monkeypatch.setattr(main, "PostgresBM25Store", FakeBM25Store)
+    monkeypatch.setattr(main, "PgVectorMemoryStore", FakePgVectorMemoryStore)
+    monkeypatch.setattr(
+        main.Redis,
+        "from_url",
+        lambda *args, **kwargs: FakeRedisClient(),
+    )
     monkeypatch.setattr(main, "DocumentParser", object)
     monkeypatch.setattr(main, "StructuralChunker", object)
     monkeypatch.setattr(main, "RecursiveChunker", object)
@@ -66,11 +91,16 @@ def test_app_composes_services_and_serves_answer_route(monkeypatch):
         assert response.json()["question"] == "What is the policy?"
         assert response.json()["abstained"] is True
         assert "/documents/ingest" in app.openapi()["paths"]
+        assert "/memory/turns" in app.openapi()["paths"]
+        assert "/memory/recall" in app.openapi()["paths"]
 
     assert events == [
         "qdrant.connect",
         "qdrant.create_collection",
         "bm25.initialize",
+        "pgvector.initialize",
+        "redis.ping",
+        "redis.close",
         "qdrant.close",
         "chat.close",
     ]
