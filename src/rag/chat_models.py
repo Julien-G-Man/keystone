@@ -29,6 +29,7 @@ class OpenAIStructuredChatModel:
         if client is None and not os.getenv("OPENAI_API_KEY"):
             raise RuntimeError("OPENAI_API_KEY is not set")
         self.model = model
+        self._owns_client = client is None
         self.client = client or AsyncOpenAI()
 
     async def complete(
@@ -58,6 +59,10 @@ class OpenAIStructuredChatModel:
         if message.parsed is None:
             raise ValueError("The model returned no structured response")
         return response_model.model_validate(message.parsed)
+
+    async def close(self) -> None:
+        if self._owns_client:
+            await self.client.close()
 
 
 class OllamaStructuredChatModel:

@@ -1,6 +1,6 @@
 import asyncio
 
-from src.embedding import HuggingFaceEmbeddings
+from src.embeddings import HuggingFaceEmbeddings
 from src.stores.qdrant import QdrantStore
 
 
