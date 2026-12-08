@@ -11,6 +11,8 @@ creates a ParadeDB BM25 index. Initialize its extension, table, and index
 before ingesting or searching:
 
 ```python
+from src.stores.postgres_bm25 import PostgresBM25Store
+
 bm25_store = PostgresBM25Store(database_url)
 await bm25_store.initialize()
 ```
@@ -33,6 +35,8 @@ Construct a `HybridSearcher` from the connected `QdrantStore` and initialized
 `PostgresBM25Store`, then call:
 
 ```python
+from src.retrieval import HybridSearcher
+
 results = await searcher.search(
     "What is the document's retention policy?",
     limit=5,
@@ -69,7 +73,7 @@ Example, after initializing the BM25 store and connecting Qdrant:
 ```python
 from src.agentic_rag import AgenticRAG
 from src.chat_models import OllamaStructuredChatModel
-from src.hybrid_search import HybridSearcher
+from src.retrieval import HybridSearcher
 
 searcher = HybridSearcher(qdrant_store, bm25_store)
 rag = AgenticRAG(

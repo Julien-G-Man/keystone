@@ -2,7 +2,7 @@ import pytest
 
 from src.ingestion.models import DocumentChunk, ParsedDocument
 from src.ingestion.pipeline import Ingester
-from src.vector_store import QdrantStore
+from src.stores.qdrant import QdrantStore
 
 
 @pytest.mark.asyncio

@@ -2,7 +2,7 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel
 from src.chat_models import StructuredChatModel
-from src.hybrid_search import HybridSearcher
+from src.retrieval import HybridSearcher
 from src.models import (
     AgenticRAGResponse,
     ClaimDraft,

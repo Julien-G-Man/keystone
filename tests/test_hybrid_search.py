@@ -1,13 +1,13 @@
 from types import SimpleNamespace
 
 import pytest
-from src import hybrid_search
-from src.hybrid_search import (
+from src.retrieval import (
     HybridSearcher,
-    PostgresBM25Store,
     SearchResult,
     reciprocal_rank_fusion,
 )
+from src.stores import postgres_bm25
+from src.stores.postgres_bm25 import PostgresBM25Store
 
 
 def test_rrf_combines_rankings_and_deduplicates_chunks():
@@ -129,7 +129,7 @@ async def test_postgres_search_uses_paradedb_bm25(monkeypatch):
             return FakeConnection()
 
     monkeypatch.setattr(
-        hybrid_search,
+        postgres_bm25,
         "psycopg",
         SimpleNamespace(AsyncConnection=FakeAsyncConnection),
     )

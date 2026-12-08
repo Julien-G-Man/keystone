@@ -1,7 +1,7 @@
 import asyncio
 
 from src.embedding import HuggingFaceEmbeddings
-from src.vector_store import QdrantStore
+from src.stores.qdrant import QdrantStore
 
 
 documents = [
