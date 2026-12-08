@@ -91,9 +91,9 @@ to use OpenAI; it requires `OPENAI_API_KEY`. Both adapters implement the
 schema to Ollama's structured-output API. Implement the same protocol to
 support another provider without changing the RAG workflow.
 Ingestion records (`ParsedDocument`, `DocumentChunk`, and `IngestionResult`)
-live in `src/ingestion/models.py`; shared search and RAG contracts live in
-`src/models.py`. All RAG prompt text and prompt-building functions live in
-`src/rag/prompts.py`. Ingestion depends on storage protocols, not concrete Qdrant
+live in `src/ingestion/models.py`; shared search, RAG, and memory contracts
+live in `src/models.py`. All prompt text and prompt-building functions live in
+`src/prompts.py`. Ingestion depends on storage protocols, not concrete Qdrant
 or PostgreSQL implementations.
 The module-level ingestion router uses `Depends(get_ingester)`, which resolves
 the configured `Ingester` from `app.state.ingester`; the application
@@ -105,21 +105,44 @@ credentials.
 
 ## Running the API
 
-`src/main.py` is the composition root. It initializes Qdrant and the BM25
-store, wires the ingestion and Agentic RAG services, and closes their clients
-on shutdown. The API exposes `POST /documents/ingest` and `POST /answer`.
+`src/main.py` is the composition root. It initializes Qdrant, the BM25 and
+pgvector stores, and Redis; wires the ingestion, Agentic RAG, and memory
+services; and closes their clients on shutdown. The API exposes
+`POST /documents/ingest`, `POST /answer`, `POST /memory/turns`, and
+`POST /memory/recall`.
 
 The `Settings` class in `src/settings.py` loads and validates application
 configuration from environment variables and the repository `.env` file.
+Day 12 memory is an independent capability in `src/memory/service.py`.
+`POST /memory/turns` stores a user/assistant exchange in Redis and, every
+`MEMORY_SUMMARY_INTERVAL_TURNS` exchanges, asks the configured structured chat
+model to update a session summary and extract durable user facts. Those
+summaries and facts are embedded into the user-scoped PostgreSQL pgvector
+store. `POST /memory/recall` returns recent Redis turns and semantically
+relevant long-term memories for that user.
+
+Memory endpoints accept caller-supplied `user_id` and `session_id`. This is
+for the learning app only: without authentication, clients can impersonate
+other IDs, so production deployments must derive identity from authenticated
+credentials. Redis session history expires after `REDIS_SESSION_TTL_SECONDS`
+(default one week) and retains at most `MEMORY_MAX_TURNS` exchanges.
+At each summary interval, only the latest interval's turns and the existing
+long-term memories for that session are sent to the configured chat model.
+With an OpenAI chat provider, that content is sent to OpenAI; use local Ollama
+or obtain appropriate consent for sensitive deployments.
+
 The local-first defaults are Hugging Face embeddings and Ollama chat. Set
 `EMBEDDING_PROVIDER=openai` or `CHAT_PROVIDER=openai` to use OpenAI; those
 providers require `OPENAI_API_KEY`. The main configuration variables are
 `POSTGRES_DSN` (or `POSTGRES_PASSWORD`), `QDRANT_URL`, `EMBEDDING_MODEL`,
-`EMBEDDING_DIMENSION`, `CHAT_MODEL`, and `OLLAMA_BASE_URL`.
+`EMBEDDING_DIMENSION`, `CHAT_MODEL`, `OLLAMA_BASE_URL`, `REDIS_URL`,
+`REDIS_SESSION_TTL_SECONDS`, `MEMORY_MAX_TURNS`, and
+`MEMORY_SUMMARY_INTERVAL_TURNS`.
 
-Start Qdrant and ParadeDB PostgreSQL separately, then run from the project
-directory:
+Start the Qdrant, ParadeDB PostgreSQL, and Redis services in Compose, then run
+from the project directory:
 
 ```powershell
+docker compose up -d qdrant postgres redis
 uv run uvicorn src.main:app --reload
 ```
