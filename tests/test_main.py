@@ -115,6 +115,7 @@ def test_app_composes_services_and_serves_answer_route(monkeypatch):
         assert "/memory/turns" in app.openapi()["paths"]
         assert "/memory/recall" in app.openapi()["paths"]
         assert "/graph/search" in app.openapi()["paths"]
+        assert "/agent/answer" in app.openapi()["paths"]
 
     assert events == [
         "qdrant.connect",

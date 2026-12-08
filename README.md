@@ -110,21 +110,33 @@ each chunk using the configured structured chat model. `Neo4jGraphStore`
 persists these facts with source chunk IDs, while `GraphRetriever` turns
 question entities into a separate graph search and returns source chunks as
 evidence. Graph retrieval intentionally remains independent from
-`HybridSearcher`; a future KnowledgeAgent can choose graph search and RAG as
-separate capabilities.
+`HybridSearcher`; the `Agent` chooses graph search and RAG as separate
+capabilities.
 
 Configure `NEO4J_URI`, `NEO4J_USER`, and `NEO4J_PASSWORD`. The Compose service
 uses the same credentials and persists data in `neo4j_data`. The graph API is
 `POST /graph/search` with a `question` and optional result `limit`. Ingestion
 requires an available structured chat model to extract graph facts.
 
+## Agent orchestration
+
+`Agent` is the entry point at `POST /agent/answer` and uses a LangGraph
+`StateGraph` ReAct runtime. The actual decorated `@tool` functions live in
+`src/agent/tools.py`: each model turn can call `hybrid_search` or
+`knowledge_graph_search`, and each tool observation is fed into the next turn.
+The loop is bounded to five model turns by default. The agent verifies final
+claims against the exact cited source chunks, rejects unknown chunk IDs, and
+abstains when no claim is supported. The existing `POST /answer` endpoint
+remains the direct Agentic RAG interface.
+
 ## Running the API
 
 `src/main.py` is the composition root. It initializes Qdrant, the BM25 and
-pgvector stores, Redis, and Neo4j; wires ingestion, Agentic RAG, memory, and
-graph retrieval; and closes their clients on shutdown. The API exposes
-`POST /documents/ingest`, `POST /answer`, `POST /graph/search`,
-`POST /memory/turns`, and `POST /memory/recall`.
+pgvector stores, Redis, and Neo4j; wires ingestion, Agentic RAG, the Agent,
+memory, and graph retrieval; and closes their clients on
+shutdown. The API exposes `POST /documents/ingest`, `POST /answer`,
+`POST /agent/answer`, `POST /graph/search`, `POST /memory/turns`, and
+`POST /memory/recall`.
 
 The `Settings` class in `src/settings.py` loads and validates application
 configuration from environment variables and the repository `.env` file.
