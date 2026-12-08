@@ -19,10 +19,14 @@ class Settings(BaseModel):
 
     qdrant_url: str = "http://localhost:6333"
     qdrant_collection: str = "knowledge_base"
+    redis_url: str = "redis://localhost:6379/0"
+    redis_session_ttl_seconds: int = Field(default=604800, gt=0)
+    memory_max_turns: int = Field(default=50, gt=0)
+    memory_summary_interval_turns: int = Field(default=5, gt=0)
 
     embedding_provider: Literal["huggingface", "openai"] = "huggingface"
     embedding_model: str | None = None
-    embedding_dimension: int | None = Field(default=None, gt=0)
+    embedding_dimension: int | None = Field(default=None, gt=0, le=4_000)
 
     chat_provider: Literal["ollama", "openai"] = "ollama"
     chat_model: str | None = None
@@ -52,6 +56,14 @@ class Settings(BaseModel):
             postgres_user=os.getenv("POSTGRES_USER", "admin"),
             qdrant_url=os.getenv("QDRANT_URL", "http://localhost:6333"),
             qdrant_collection=os.getenv("QDRANT_COLLECTION", "knowledge_base"),
+            redis_url=os.getenv("REDIS_URL", "redis://localhost:6379/0"),
+            redis_session_ttl_seconds=int(
+                os.getenv("REDIS_SESSION_TTL_SECONDS", "604800")
+            ),
+            memory_max_turns=int(os.getenv("MEMORY_MAX_TURNS", "50")),
+            memory_summary_interval_turns=int(
+                os.getenv("MEMORY_SUMMARY_INTERVAL_TURNS", "5")
+            ),
             embedding_provider=os.getenv(
                 "EMBEDDING_PROVIDER",
                 "huggingface",

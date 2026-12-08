@@ -2,8 +2,10 @@ from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import FastAPI
-from src.api.rag import router as rag_router
+from redis.asyncio import Redis
 from src.api.ingestion import router as ingestion_router
+from src.api.memory import router as memory_router
+from src.api.rag import router as rag_router
 from src.embeddings import EmbeddingProvider, HuggingFaceEmbeddings, OpenAIEmbeddings
 from src.ingestion.chunking import (
     RecursiveChunker,
@@ -12,6 +14,7 @@ from src.ingestion.chunking import (
 )
 from src.ingestion.parsing import DocumentParser
 from src.ingestion.pipeline import Ingester
+from src.memory.service import MemoryService
 from src.rag.agentic_rag import AgenticRAG
 from src.rag.chat_models import (
     OllamaStructuredChatModel,
@@ -19,8 +22,10 @@ from src.rag.chat_models import (
 )
 from src.rag.retrieval import HybridSearcher
 from src.settings import Settings
+from src.stores.pgvector_memory import PgVectorMemoryStore
 from src.stores.postgres_bm25 import PostgresBM25Store
 from src.stores.qdrant import QdrantStore
+from src.stores.redis_sessions import RedisSessionStore
 
 
 def _embedding_provider(settings: Settings) -> EmbeddingProvider:
@@ -88,9 +93,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             bm25_store = PostgresBM25Store(
                 app_settings.postgres_connection_string()
             )
+            embedding_dimension = await embedder.get_embedding_dimension()
+            pgvector_store = PgVectorMemoryStore(
+                app_settings.postgres_connection_string(),
+                embedding_dimension,
+            )
+            redis_client = Redis.from_url(
+                app_settings.redis_url,
+                decode_responses=True,
+            )
+            session_store = RedisSessionStore(
+                redis_client,
+                ttl_seconds=app_settings.redis_session_ttl_seconds,
+                max_turns=app_settings.memory_max_turns,
+            )
+            cleanup.push_async_callback(session_store.close)
+
             await vector_store.connect()
             await vector_store.create_collection()
             await bm25_store.initialize()
+            await pgvector_store.initialize()
+            await redis_client.ping()
 
             chunkers = {
                 "structural": StructuralChunker(),
@@ -108,15 +131,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 searcher=HybridSearcher(vector_store, bm25_store),
                 model=chat_model,
             )
+            app.state.memory_service = MemoryService(
+                session_store=session_store,
+                vector_store=pgvector_store,
+                embedding_provider=embedder,
+                chat_model=chat_model,
+                summary_interval_turns=(
+                    app_settings.memory_summary_interval_turns
+                ),
+            )
 
             yield
 
             del app.state.ingester
             del app.state.agentic_rag
+            del app.state.memory_service
 
     app = FastAPI(lifespan=lifespan)
     app.include_router(ingestion_router)
     app.include_router(rag_router)
+    app.include_router(memory_router)
     return app
 
 
