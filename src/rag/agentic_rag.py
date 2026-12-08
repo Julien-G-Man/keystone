@@ -11,9 +11,7 @@ from src.models import (
     SearchRound,
     VerifiedClaim,
 )
-
-from .chat_models import StructuredChatModel
-from .prompts import (
+from src.prompts import (
     CLAIM_DRAFT_SYSTEM_PROMPT,
     CLAIM_REVIEW_SYSTEM_PROMPT,
     RELEVANCE_SYSTEM_PROMPT,
@@ -21,6 +19,8 @@ from .prompts import (
     build_claim_review_user_prompt,
     build_relevance_user_prompt,
 )
+
+from .chat_models import StructuredChatModel
 from .retrieval import HybridSearcher
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
