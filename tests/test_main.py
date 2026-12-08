@@ -1,4 +1,6 @@
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
+
 from src import main
 from src.models import AgenticRAGResponse
 from src.settings import Settings
@@ -50,6 +52,19 @@ def test_app_composes_services_and_serves_answer_route(monkeypatch):
         async def initialize(self):
             events.append("bm25.initialize")
 
+    class FakeNeo4jGraphStore:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+
+        async def connect(self):
+            events.append("neo4j.connect")
+
+        async def initialize(self):
+            events.append("neo4j.initialize")
+
+        async def close(self):
+            events.append("neo4j.close")
+
     class FakeAgenticRAG:
         def __init__(self, searcher, model):
             self.searcher = searcher
@@ -70,6 +85,7 @@ def test_app_composes_services_and_serves_answer_route(monkeypatch):
     monkeypatch.setattr(main, "QdrantStore", FakeQdrantStore)
     monkeypatch.setattr(main, "PostgresBM25Store", FakeBM25Store)
     monkeypatch.setattr(main, "PgVectorMemoryStore", FakePgVectorMemoryStore)
+    monkeypatch.setattr(main, "Neo4jGraphStore", FakeNeo4jGraphStore)
     monkeypatch.setattr(
         main.Redis,
         "from_url",
@@ -82,7 +98,12 @@ def test_app_composes_services_and_serves_answer_route(monkeypatch):
     monkeypatch.setattr(main, "HybridSearcher", lambda vector, bm25: object())
     monkeypatch.setattr(main, "AgenticRAG", FakeAgenticRAG)
 
-    app = main.create_app(settings=Settings(postgres_dsn="postgresql://test"))
+    app = main.create_app(
+        settings=Settings(
+            postgres_dsn="postgresql://test",
+            neo4j_password=SecretStr("test"),
+        )
+    )
 
     with TestClient(app) as client:
         response = client.post("/answer", json={"question": "What is the policy?"})
@@ -93,6 +114,7 @@ def test_app_composes_services_and_serves_answer_route(monkeypatch):
         assert "/documents/ingest" in app.openapi()["paths"]
         assert "/memory/turns" in app.openapi()["paths"]
         assert "/memory/recall" in app.openapi()["paths"]
+        assert "/graph/search" in app.openapi()["paths"]
 
     assert events == [
         "qdrant.connect",
@@ -100,6 +122,9 @@ def test_app_composes_services_and_serves_answer_route(monkeypatch):
         "bm25.initialize",
         "pgvector.initialize",
         "redis.ping",
+        "neo4j.connect",
+        "neo4j.initialize",
+        "neo4j.close",
         "redis.close",
         "qdrant.close",
         "chat.close",

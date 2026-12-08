@@ -1,6 +1,7 @@
 import pytest
 from psycopg.conninfo import conninfo_to_dict
 from pydantic import SecretStr, ValidationError
+
 from src.settings import Settings
 
 
@@ -12,6 +13,9 @@ def test_settings_load_environment_values(monkeypatch):
     monkeypatch.setenv("QDRANT_COLLECTION", "test-knowledge")
     monkeypatch.setenv("REDIS_SESSION_TTL_SECONDS", "123")
     monkeypatch.setenv("MEMORY_SUMMARY_INTERVAL_TURNS", "2")
+    monkeypatch.setenv("NEO4J_URI", "bolt://graph.example:7687")
+    monkeypatch.setenv("NEO4J_USER", "graph-user")
+    monkeypatch.setenv("NEO4J_PASSWORD", "graph-password")
 
     settings = Settings.from_environment()
 
@@ -22,6 +26,9 @@ def test_settings_load_environment_values(monkeypatch):
     assert settings.qdrant_collection == "test-knowledge"
     assert settings.redis_session_ttl_seconds == 123
     assert settings.memory_summary_interval_turns == 2
+    assert settings.neo4j_uri == "bolt://graph.example:7687"
+    assert settings.neo4j_user == "graph-user"
+    assert settings.neo4j_auth_password() == "graph-password"
 
 
 def test_settings_build_postgres_connection_string_from_password():
@@ -30,9 +37,7 @@ def test_settings_build_postgres_connection_string_from_password():
         postgres_host="postgres",
     )
 
-    connection_details = conninfo_to_dict(
-        settings.postgres_connection_string()
-    )
+    connection_details = conninfo_to_dict(settings.postgres_connection_string())
 
     assert connection_details["host"] == "postgres"
     assert connection_details["password"] == "p@ss word"

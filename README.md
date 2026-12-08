@@ -103,13 +103,28 @@ ingestion.
 Tests use fake search/model adapters and do not require live database or model
 credentials.
 
+## Day 13: Knowledge graph retrieval
+
+Document ingestion extracts explicitly stated entities and relationships from
+each chunk using the configured structured chat model. `Neo4jGraphStore`
+persists these facts with source chunk IDs, while `GraphRetriever` turns
+question entities into a separate graph search and returns source chunks as
+evidence. Graph retrieval intentionally remains independent from
+`HybridSearcher`; a future KnowledgeAgent can choose graph search and RAG as
+separate capabilities.
+
+Configure `NEO4J_URI`, `NEO4J_USER`, and `NEO4J_PASSWORD`. The Compose service
+uses the same credentials and persists data in `neo4j_data`. The graph API is
+`POST /graph/search` with a `question` and optional result `limit`. Ingestion
+requires an available structured chat model to extract graph facts.
+
 ## Running the API
 
 `src/main.py` is the composition root. It initializes Qdrant, the BM25 and
-pgvector stores, and Redis; wires the ingestion, Agentic RAG, and memory
-services; and closes their clients on shutdown. The API exposes
-`POST /documents/ingest`, `POST /answer`, `POST /memory/turns`, and
-`POST /memory/recall`.
+pgvector stores, Redis, and Neo4j; wires ingestion, Agentic RAG, memory, and
+graph retrieval; and closes their clients on shutdown. The API exposes
+`POST /documents/ingest`, `POST /answer`, `POST /graph/search`,
+`POST /memory/turns`, and `POST /memory/recall`.
 
 The `Settings` class in `src/settings.py` loads and validates application
 configuration from environment variables and the repository `.env` file.
@@ -137,12 +152,13 @@ providers require `OPENAI_API_KEY`. The main configuration variables are
 `POSTGRES_DSN` (or `POSTGRES_PASSWORD`), `QDRANT_URL`, `EMBEDDING_MODEL`,
 `EMBEDDING_DIMENSION`, `CHAT_MODEL`, `OLLAMA_BASE_URL`, `REDIS_URL`,
 `REDIS_SESSION_TTL_SECONDS`, `MEMORY_MAX_TURNS`, and
-`MEMORY_SUMMARY_INTERVAL_TURNS`.
+`MEMORY_SUMMARY_INTERVAL_TURNS`, `NEO4J_URI`, `NEO4J_USER`, and
+`NEO4J_PASSWORD`.
 
-Start the Qdrant, ParadeDB PostgreSQL, and Redis services in Compose, then run
-from the project directory:
+Start the Qdrant, ParadeDB PostgreSQL, Redis, and Neo4j services in Compose,
+then run from the project directory:
 
 ```powershell
-docker compose up -d qdrant postgres redis
+docker compose up -d qdrant postgres redis neo4j
 uv run uvicorn src.main:app --reload
 ```
