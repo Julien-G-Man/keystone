@@ -280,3 +280,65 @@ class GraphSearchResponse(BaseModel):
     question: str
     entity_names: list[str]
     results: list[SearchResult]
+
+
+AgentToolName = Literal["hybrid_search", "knowledge_graph_search"]
+
+
+class AgentDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["tool_call", "final"]
+    tool: AgentToolName | None = None
+    query: str | None = Field(default=None, min_length=1, max_length=4_000)
+    claims: list[AnswerClaim] = Field(default_factory=list, max_length=30)
+
+    @field_validator("query")
+    @classmethod
+    def normalize_query(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            raise ValueError("Tool query must not be empty")
+        return value
+
+    @model_validator(mode="after")
+    def validate_action_fields(self) -> "AgentDecision":
+        if self.action == "tool_call":
+            if self.tool is None or self.query is None:
+                raise ValueError("tool_call requires a tool and query")
+            if self.claims:
+                raise ValueError("tool_call cannot include final claims")
+        elif self.tool is not None or self.query is not None:
+            raise ValueError("final action cannot include a tool or query")
+        return self
+
+
+class AgentToolCall(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tool: AgentToolName
+    query: str
+    retrieved_chunk_ids: list[str]
+
+
+class AgentRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    question: str = Field(min_length=1, max_length=4_000)
+
+    @field_validator("question")
+    @classmethod
+    def normalize_question(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Question must not be empty")
+        return value
+
+
+class AgentResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    question: str
+    answer: str
+    claims: list[VerifiedClaim]
+    citations: list[RAGCitation]
+    tool_calls: list[AgentToolCall]
+    abstained: bool
