@@ -2,6 +2,8 @@ from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import FastAPI
+from src.api.rag import router as rag_router
+from src.api.ingestion import router as ingestion_router
 from src.embeddings import EmbeddingProvider, HuggingFaceEmbeddings, OpenAIEmbeddings
 from src.ingestion.chunking import (
     RecursiveChunker,
@@ -10,14 +12,12 @@ from src.ingestion.chunking import (
 )
 from src.ingestion.parsing import DocumentParser
 from src.ingestion.pipeline import Ingester
-from src.ingestion.router import router as ingestion_router
 from src.rag.agentic_rag import AgenticRAG
 from src.rag.chat_models import (
     OllamaStructuredChatModel,
     OpenAIStructuredChatModel,
 )
 from src.rag.retrieval import HybridSearcher
-from src.rag.router import router as rag_router
 from src.settings import Settings
 from src.stores.postgres_bm25 import PostgresBM25Store
 from src.stores.qdrant import QdrantStore
