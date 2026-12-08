@@ -22,6 +22,11 @@ class BM25ChunkWriter(Protocol):
         ...
 
 
+class GraphChunkIndexer(Protocol):
+    async def index_chunks(self, chunks: Sequence[DocumentChunk]) -> None:
+        ...
+
+
 class Ingester:
     def __init__(
         self,
@@ -30,15 +35,16 @@ class Ingester:
         embedding_provider: EmbeddingProvider,
         vector_store: VectorChunkWriter,
         bm25_store: BM25ChunkWriter,
+        graph_indexer: GraphChunkIndexer | None = None,
     ):
         self.parser = parser
         self.chunkers = chunkers
         self.embedding_provider = embedding_provider
         self.vector_store = vector_store
         self.bm25_store = bm25_store
+        self.graph_indexer = graph_indexer
 
-    async def ingest(self, file_path: str, 
-            strategy: str = "structural"):
+    async def ingest(self, file_path: str, strategy: str = "structural"):
 
         document = await asyncio.to_thread(self.parser.parse, file_path)
 
@@ -60,6 +66,8 @@ class Ingester:
 
             await self.vector_store.add_chunks(chunks, embeddings)
             await self.bm25_store.upsert_chunks(chunks)
+            if self.graph_indexer is not None:
+                await self.graph_indexer.index_chunks(chunks)
 
         return IngestionResult(
             document_id=document.document_id,

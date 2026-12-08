@@ -24,6 +24,10 @@ class Settings(BaseModel):
     memory_max_turns: int = Field(default=50, gt=0)
     memory_summary_interval_turns: int = Field(default=5, gt=0)
 
+    neo4j_uri: str = "bolt://localhost:7687"
+    neo4j_user: str = "neo4j"
+    neo4j_password: SecretStr | None = None
+
     embedding_provider: Literal["huggingface", "openai"] = "huggingface"
     embedding_model: str | None = None
     embedding_dimension: int | None = Field(default=None, gt=0, le=4_000)
@@ -38,6 +42,7 @@ class Settings(BaseModel):
 
         postgres_dsn = os.getenv("POSTGRES_DSN")
         postgres_password = os.getenv("POSTGRES_PASSWORD")
+        neo4j_password = os.getenv("NEO4J_PASSWORD")
         embedding_model = os.getenv("EMBEDDING_MODEL")
         chat_model = os.getenv("CHAT_MODEL")
 
@@ -46,9 +51,7 @@ class Settings(BaseModel):
                 SecretStr(postgres_dsn) if postgres_dsn else None
             ),
             postgres_password=(
-                SecretStr(postgres_password)
-                if postgres_password
-                else None
+                SecretStr(postgres_password) if postgres_password else None
             ),
             postgres_host=os.getenv("POSTGRES_HOST", "localhost"),
             postgres_port=int(os.getenv("POSTGRES_PORT", "5432")),
@@ -64,6 +67,9 @@ class Settings(BaseModel):
             memory_summary_interval_turns=int(
                 os.getenv("MEMORY_SUMMARY_INTERVAL_TURNS", "5")
             ),
+            neo4j_uri=os.getenv("NEO4J_URI", "bolt://localhost:7687"),
+            neo4j_user=os.getenv("NEO4J_USER", "neo4j"),
+            neo4j_password=(SecretStr(neo4j_password) if neo4j_password else None),
             embedding_provider=os.getenv(
                 "EMBEDDING_PROVIDER",
                 "huggingface",
@@ -95,3 +101,8 @@ class Settings(BaseModel):
             user=self.postgres_user,
             password=self.postgres_password.get_secret_value(),
         )
+
+    def neo4j_auth_password(self) -> str:
+        if self.neo4j_password is None:
+            raise RuntimeError("Set NEO4J_PASSWORD")
+        return self.neo4j_password.get_secret_value()

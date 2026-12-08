@@ -3,6 +3,8 @@ from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import FastAPI
 from redis.asyncio import Redis
+
+from src.api.graph import router as graph_router
 from src.api.ingestion import router as ingestion_router
 from src.api.memory import router as memory_router
 from src.api.rag import router as rag_router
@@ -14,6 +16,8 @@ from src.ingestion.chunking import (
 )
 from src.ingestion.parsing import DocumentParser
 from src.ingestion.pipeline import Ingester
+from src.knowledge_graph.indexer import KnowledgeGraphIndexer
+from src.knowledge_graph.retrieval import GraphRetriever
 from src.memory.service import MemoryService
 from src.rag.agentic_rag import AgenticRAG
 from src.rag.chat_models import (
@@ -22,6 +26,7 @@ from src.rag.chat_models import (
 )
 from src.rag.retrieval import HybridSearcher
 from src.settings import Settings
+from src.stores.neo4j_graph import Neo4jGraphStore
 from src.stores.pgvector_memory import PgVectorMemoryStore
 from src.stores.postgres_bm25 import PostgresBM25Store
 from src.stores.qdrant import QdrantStore
@@ -50,9 +55,7 @@ def _embedding_provider(settings: Settings) -> EmbeddingProvider:
                 else 512
             ),
         )
-    raise ValueError(
-        f"Unsupported embedding provider: {settings.embedding_provider}"
-    )
+    raise ValueError(f"Unsupported embedding provider: {settings.embedding_provider}")
 
 
 def _chat_model(
@@ -90,9 +93,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
             cleanup.push_async_callback(vector_store.close)
 
-            bm25_store = PostgresBM25Store(
-                app_settings.postgres_connection_string()
-            )
+            bm25_store = PostgresBM25Store(app_settings.postgres_connection_string())
             embedding_dimension = await embedder.get_embedding_dimension()
             pgvector_store = PgVectorMemoryStore(
                 app_settings.postgres_connection_string(),
@@ -108,12 +109,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 max_turns=app_settings.memory_max_turns,
             )
             cleanup.push_async_callback(session_store.close)
+            graph_store = Neo4jGraphStore(
+                uri=app_settings.neo4j_uri,
+                username=app_settings.neo4j_user,
+                password=app_settings.neo4j_auth_password(),
+            )
+            cleanup.push_async_callback(graph_store.close)
 
             await vector_store.connect()
             await vector_store.create_collection()
             await bm25_store.initialize()
             await pgvector_store.initialize()
             await redis_client.ping()
+            await graph_store.connect()
+            await graph_store.initialize()
 
             chunkers = {
                 "structural": StructuralChunker(),
@@ -126,6 +135,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 embedding_provider=embedder,
                 vector_store=vector_store,
                 bm25_store=bm25_store,
+                graph_indexer=KnowledgeGraphIndexer(chat_model, graph_store),
             )
             app.state.agentic_rag = AgenticRAG(
                 searcher=HybridSearcher(vector_store, bm25_store),
@@ -140,17 +150,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     app_settings.memory_summary_interval_turns
                 ),
             )
+            app.state.graph_retriever = GraphRetriever(chat_model, graph_store)
 
             yield
 
             del app.state.ingester
             del app.state.agentic_rag
             del app.state.memory_service
+            del app.state.graph_retriever
 
     app = FastAPI(lifespan=lifespan)
     app.include_router(ingestion_router)
     app.include_router(rag_router)
     app.include_router(memory_router)
+    app.include_router(graph_router)
     return app
 
 

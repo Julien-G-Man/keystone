@@ -1,7 +1,13 @@
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 
 class EmbeddingResponse(BaseModel):
@@ -177,3 +183,100 @@ class MemoryRecallResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     recent_turns: list[ConversationTurn]
     memories: list[LongTermMemory]
+
+
+def normalize_entity_name(name: str) -> str:
+    return " ".join(name.casefold().split())
+
+
+class GraphEntity(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=256)
+    entity_type: str = Field(min_length=1, max_length=100)
+
+    @field_validator("name", "entity_type")
+    @classmethod
+    def normalize_text(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Value must not be empty")
+        return value
+
+
+class GraphRelationship(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source_entity: str = Field(min_length=1, max_length=256)
+    target_entity: str = Field(min_length=1, max_length=256)
+    relation_type: str = Field(min_length=1, max_length=100)
+
+    @field_validator("source_entity", "target_entity", "relation_type")
+    @classmethod
+    def normalize_text(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Value must not be empty")
+        return value
+
+
+class GraphExtraction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    entities: list[GraphEntity] = Field(default_factory=list, max_length=100)
+    relationships: list[GraphRelationship] = Field(
+        default_factory=list,
+        max_length=200,
+    )
+
+    @model_validator(mode="after")
+    def validate_relationship_entities(self) -> "GraphExtraction":
+        entity_names = {normalize_entity_name(entity.name) for entity in self.entities}
+        unknown_names = {
+            normalize_entity_name(name)
+            for relation in self.relationships
+            for name in (relation.source_entity, relation.target_entity)
+            if normalize_entity_name(name) not in entity_names
+        }
+        if unknown_names:
+            raise ValueError(
+                "Relationships must reference extracted entities: "
+                + ", ".join(sorted(unknown_names))
+            )
+        return self
+
+
+class GraphQueryEntities(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    entity_names: list[str] = Field(default_factory=list, max_length=20)
+
+    @field_validator("entity_names")
+    @classmethod
+    def normalize_entities(cls, values: list[str]) -> list[str]:
+        normalized = []
+        seen = set()
+        for value in values:
+            name = value.strip()
+            normalized_name = normalize_entity_name(name)
+            if name and normalized_name not in seen:
+                normalized.append(name)
+                seen.add(normalized_name)
+        return normalized
+
+
+class GraphSearchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    question: str = Field(min_length=1, max_length=4_000)
+    limit: int = Field(default=5, ge=1, le=30)
+
+    @field_validator("question")
+    @classmethod
+    def normalize_question(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Question must not be empty")
+        return value
+
+
+class GraphSearchResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    question: str
+    entity_names: list[str]
+    results: list[SearchResult]
