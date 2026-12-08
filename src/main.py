@@ -4,6 +4,8 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from fastapi import FastAPI
 from redis.asyncio import Redis
 
+from src.agent.agent import Agent
+from src.api.agent import router as agent_router
 from src.api.graph import router as graph_router
 from src.api.ingestion import router as ingestion_router
 from src.api.memory import router as memory_router
@@ -137,8 +139,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 bm25_store=bm25_store,
                 graph_indexer=KnowledgeGraphIndexer(chat_model, graph_store),
             )
+            hybrid_searcher = HybridSearcher(vector_store, bm25_store)
             app.state.agentic_rag = AgenticRAG(
-                searcher=HybridSearcher(vector_store, bm25_store),
+                searcher=hybrid_searcher,
                 model=chat_model,
             )
             app.state.memory_service = MemoryService(
@@ -151,6 +154,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 ),
             )
             app.state.graph_retriever = GraphRetriever(chat_model, graph_store)
+            app.state.agent = Agent(
+                model=chat_model,
+                hybrid_searcher=hybrid_searcher,
+                graph_retriever=app.state.graph_retriever,
+            )
 
             yield
 
@@ -158,12 +166,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             del app.state.agentic_rag
             del app.state.memory_service
             del app.state.graph_retriever
+            del app.state.agent
 
     app = FastAPI(lifespan=lifespan)
     app.include_router(ingestion_router)
     app.include_router(rag_router)
     app.include_router(memory_router)
     app.include_router(graph_router)
+    app.include_router(agent_router)
     return app
 
 
