@@ -1,4 +1,52 @@
-# Day 10: Hybrid search and reranking
+# Week 2 - Context Engineering
+
+## Day 8: Embeddings and vector search
+
+The embedding layer turns document text and search queries into vectors.
+`EmbeddingProvider` defines the shared interface, with local
+`HuggingFaceEmbeddings` and API-backed `OpenAIEmbeddings` implementations in
+`src/embeddings.py`. `QdrantStore` in `src/stores/qdrant.py` creates a
+collection sized to the configured embedding dimension, stores vectors with
+their payloads, embeds search queries, and returns the nearest matching
+points.
+
+The application defaults to the local
+`sentence-transformers/all-MiniLM-L6-v2` model. Set
+`EMBEDDING_PROVIDER=openai` and configure `OPENAI_API_KEY` to use OpenAI
+embeddings instead. The embedding model and dimension must remain consistent
+between indexing and querying.
+
+For a standalone vector-search example, see `src/local.py`. The application
+composition root in `src/main.py` connects Qdrant and injects the shared
+embedding provider.
+
+## Day 9: Document parsing and chunking
+
+`src/ingestion/` turns an uploaded document into indexed chunks:
+
+1. `DocumentParser` uses Docling to parse the file and retain document
+   metadata and structure.
+2. A selected chunking strategy splits the parsed document into
+   `DocumentChunk` records with stable IDs, document IDs, chunk indexes, and
+   metadata.
+3. The embedding provider creates one vector per chunk, and `Ingester` writes
+   the vectors and payloads to Qdrant. In the current application it also
+   writes chunk text to the BM25 index and, when configured, indexes graph
+   facts in Neo4j.
+
+Three strategies are available: `structural` groups document elements while
+preserving sections and page numbers, `recursive` splits by progressively
+smaller text boundaries with token limits and overlap, and `semantic` groups
+sentences based on embedding similarity and a token limit. The strategy is
+selected with the `strategy` form field on `POST /documents/ingest`; it
+defaults to `structural`.
+
+The main orchestration is in `Ingester` (`src/ingestion/pipeline.py`), with
+parsing in `src/ingestion/parsing.py` and chunking implementations in
+`src/ingestion/chunking.py`. Later retrieval stages rely on chunk IDs and
+metadata being preserved when each chunk is written to its indexes.
+
+## Day 10: Hybrid search and reranking
 
 The retrieval path combines PostgreSQL BM25 (ParadeDB `pg_search`) with Qdrant
 dense-vector search, fuses the ranked results with Reciprocal Rank Fusion (RRF),
