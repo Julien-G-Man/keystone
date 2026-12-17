@@ -1,224 +1,284 @@
-# Week 2 - Context Engineering
+# Enterprise Knowledge Agent
 
-## Day 8: Embeddings and vector search
+The Enterprise Knowledge Agent is a document-grounded answering service. It
+ingests documents into lexical, vector, and graph indexes; retrieves source
+evidence through hybrid search or graph search; and uses a bounded,
+tool-using Agent to produce verified answers. Conversation memory is available
+as a separate capability.
 
-The embedding layer turns document text and search queries into vectors.
-`EmbeddingProvider` defines the shared interface, with local
-`HuggingFaceEmbeddings` and API-backed `OpenAIEmbeddings` implementations in
-`src/embeddings.py`. `QdrantStore` in `src/stores/qdrant.py` creates a
-collection sized to the configured embedding dimension, stores vectors with
-their payloads, embeds search queries, and returns the nearest matching
-points.
+This document describes the architecture that is implemented in this source
+tree.
 
-The application defaults to the local
-`sentence-transformers/all-MiniLM-L6-v2` model. Set
-`EMBEDDING_PROVIDER=openai` and configure `OPENAI_API_KEY` to use OpenAI
-embeddings instead. The embedding model and dimension must remain consistent
-between indexing and querying.
+## System architecture
 
-For a standalone vector-search example, see `src/local.py`. The application
-composition root in `src/main.py` connects Qdrant and injects the shared
-embedding provider.
+```mermaid
+flowchart LR
+    Client --> API[FastAPI routers]
 
-## Day 9: Document parsing and chunking
+    API --> Ingest[Ingester]
+    API --> Agent[Agent]
+    API --> Graph[GraphRetriever]
+    API --> Memory[MemoryService]
 
-`src/ingestion/` turns an uploaded document into indexed chunks:
+    Ingest --> Parse[Parser and chunkers]
+    Parse --> Embed[Embedding provider]
+    Embed --> Qdrant[(Qdrant vectors)]
+    Ingest --> BM25[(PostgreSQL / ParadeDB BM25)]
+    Ingest --> GraphIndex[KnowledgeGraphIndexer]
+    GraphIndex --> Chat[Structured chat model]
+    GraphIndex --> Neo4j[(Neo4j graph)]
 
-1. `DocumentParser` uses Docling to parse the file and retain document
-   metadata and structure.
-2. A selected chunking strategy splits the parsed document into
-   `DocumentChunk` records with stable IDs, document IDs, chunk indexes, and
-   metadata.
-3. The embedding provider creates one vector per chunk, and `Ingester` writes
-   the vectors and payloads to Qdrant. In the current application it also
-   writes chunk text to the BM25 index and, when configured, indexes graph
-   facts in Neo4j.
+    Agent --> Chat
+    Agent --> HybridTool[hybrid_search tool]
+    Agent --> GraphTool[knowledge_graph_search tool]
+    HybridTool --> Hybrid[HybridSearcher]
+    Hybrid --> Qdrant
+    Hybrid --> BM25
+    Hybrid --> Reranker[Cross-encoder reranker]
+    GraphTool --> Graph
+    Graph --> Chat
+    Graph --> Neo4j
 
-Three strategies are available: `structural` groups document elements while
-preserving sections and page numbers, `recursive` splits by progressively
-smaller text boundaries with token limits and overlap, and `semantic` groups
-sentences based on embedding similarity and a token limit. The strategy is
-selected with the `strategy` form field on `POST /documents/ingest`; it
-defaults to `structural`.
-
-The main orchestration is in `Ingester` (`src/ingestion/pipeline.py`), with
-parsing in `src/ingestion/parsing.py` and chunking implementations in
-`src/ingestion/chunking.py`. Later retrieval stages rely on chunk IDs and
-metadata being preserved when each chunk is written to its indexes.
-
-## Day 10: Hybrid search and reranking
-
-The retrieval path combines PostgreSQL BM25 (ParadeDB `pg_search`) with Qdrant
-dense-vector search, fuses the ranked results with Reciprocal Rank Fusion (RRF),
-then reranks the shortlist with a sentence-transformers cross-encoder.
-
-## Storage and ingestion
-
-`PostgresBM25Store` stores each chunk's text and metadata in PostgreSQL and
-creates a ParadeDB BM25 index. Initialize its extension, table, and index
-before ingesting or searching:
-
-```python
-from src.stores.postgres_bm25 import PostgresBM25Store
-
-bm25_store = PostgresBM25Store(database_url)
-await bm25_store.initialize()
+    Memory --> Chat
+    Memory --> Embed
+    Memory --> Redis[(Redis session turns)]
+    Memory --> PgVector[(PostgreSQL / pgvector memories)]
 ```
 
-Pass `bm25_store` to `Ingester` alongside the Qdrant store:
+The service is divided into four main concerns:
 
-```python
-ingester = Ingester(
-    parser=parser,
-    chunkers=chunkers,
-    embedding_provider=embedding_provider,
-    vector_store=qdrant_store,
-    bm25_store=bm25_store,
-)
+1. **Ingestion** converts files into indexed source chunks.
+2. **Retrieval** finds evidence through hybrid lexical/vector search or
+   knowledge-graph search.
+3. **Answer orchestration** selects retrieval capabilities, reasons over
+   returned evidence, and verifies cited claims.
+4. **Memory** stores recent conversation turns and separately extracts and
+   retrieves longer-term memories.
+
+## Application lifecycle and dependency wiring
+
+[`main.py`](main.py) is the composition root. `create_app` reads
+[`settings.py`](settings.py), selects embedding and structured chat providers,
+constructs the storage clients and application services, initializes the
+stores, and attaches the services to `app.state`. API routes retrieve the
+configured service through FastAPI dependencies rather than constructing their
+own clients.
+
+The FastAPI lifespan owns connections and closes them on shutdown. Startup
+connects to Qdrant, initializes the PostgreSQL BM25 and pgvector schemas,
+checks Redis, and connects to and initializes Neo4j.
+
+The default model providers are local Hugging Face embeddings and Ollama
+structured chat. OpenAI implementations can be selected by configuration.
+Hybrid retrieval uses a sentence-transformers cross-encoder by default; it
+loads on first use. Provider clients are injected into services so workflow
+logic does not own provider-specific connection setup.
+
+## Document ingestion
+
+`POST /documents/ingest` accepts a file and an optional chunking strategy. The
+route stores the upload temporarily and removes it when ingestion completes.
+[`Ingester`](ingestion/pipeline.py) coordinates the following pipeline:
+
+1. [`DocumentParser`](ingestion/parsing.py) converts the file with Docling and
+   returns parsed content, metadata, and the underlying document structure.
+2. A chunker creates `DocumentChunk` records. The available strategies are
+   `structural`, `recursive`, and `semantic`.
+3. The embedding provider creates one vector for each chunk.
+4. The ingester writes text and metadata to PostgreSQL/ParadeDB and vectors
+   with payloads to Qdrant.
+5. The configured [`KnowledgeGraphIndexer`](knowledge_graph/indexer.py) asks
+   the structured chat model to extract entities and relationships from each
+   chunk, then stores the graph and source chunk in Neo4j.
+
+Chunk IDs are shared across the indexes. Retrieval can therefore return a
+stable ID and source text/metadata for citations, regardless of which index
+found the chunk. The graph indexer is optional in the ingestion service, but
+the application currently configures it.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant API as Ingestion route
+    participant I as Ingester
+    participant P as Parser and chunker
+    participant E as Embedding provider
+    participant Q as Qdrant
+    participant B as PostgreSQL BM25
+    participant K as Graph indexer
+    participant M as Chat model
+    participant N as Neo4j
+
+    C->>API: Upload file and strategy
+    API->>I: Ingest temporary file
+    I->>P: Parse and split into chunks
+    P-->>I: Parsed document and chunks
+    I->>E: Embed chunk content
+    E-->>I: Chunk vectors
+    I->>Q: Store vectors and payloads
+    I->>B: Store searchable text and metadata
+    loop For each chunk
+        I->>K: Index source chunk
+        K->>M: Extract entities and relationships
+        M-->>K: Structured graph facts
+        K->>N: Store facts and source evidence
+    end
+    API-->>C: Ingestion result
 ```
 
-## Search
+## Retrieval architecture
 
-Construct a `HybridSearcher` from the connected `QdrantStore` and initialized
-`PostgresBM25Store`, then call:
+### Hybrid lexical and vector search
 
-```python
-from src.rag.retrieval import HybridSearcher
+[`HybridSearcher`](rag/retrieval.py) runs two searches in parallel:
 
-results = await searcher.search(
-    "What is the document's retention policy?",
-    limit=5,
-    candidate_limit=30,
-)
+- PostgreSQL with ParadeDB `pg_search` returns BM25-ranked text chunks.
+- Qdrant returns vector-similarity-ranked chunks.
+
+The searcher converts the hits to a shared `SearchResult` shape, merges the
+ranked lists using Reciprocal Rank Fusion (RRF), and sends the fused candidate
+set to a cross-encoder reranker. The highest-ranked results up to the requested
+limit are returned. This separates store-specific ranking from orchestration:
+the searcher owns fusion and reranking; the caller decides when to use hybrid
+search.
+
+### Knowledge graph retrieval
+
+[`KnowledgeGraphIndexer`](knowledge_graph/indexer.py) extracts graph facts
+during ingestion. [`Neo4jGraphStore`](stores/neo4j_graph.py) stores entities,
+relationships, and source chunks. Relationships retain their source chunk ID
+so graph retrieval can return evidence, not just graph nodes.
+
+[`GraphRetriever`](knowledge_graph/retrieval.py) asks the structured chat
+model to identify entities in a question, then queries Neo4j for chunks that
+mention those entities and chunks supporting directly related relationships.
+Graph results remain a separate capability; they are not merged into the
+hybrid RRF ranking.
+
+## Answer orchestration
+
+### Agent answer workflow: `POST /agent/answer`
+
+[`Agent`](agent/agent.py) is the public Agent service. It creates actual
+decorated `@tool` functions from [`agent/tools.py`](agent/tools.py) and
+compiles the LangGraph workflow in [`agent/runtime.py`](agent/runtime.py).
+The tools are:
+
+- `hybrid_search`, which invokes the BM25/vector/RRF/reranking pipeline.
+- `knowledge_graph_search`, which invokes graph retrieval.
+
+The Agent model emits a structured `AgentDecision`: either a tool name and
+query, or final claims with cited chunk IDs. The runtime translates tool
+decisions into LangChain tool calls, and LangGraph's `ToolNode` executes the
+decorated tools.
+
+```mermaid
+flowchart TD
+    Start([Start]) --> Decide[Agent node: structured decision]
+    Decide -->|tool_call| Tools[ToolNode dispatches decorated tool]
+    Tools --> Observe[Validate results and collect evidence]
+    Observe --> Limit{Iteration limit reached?}
+    Limit -->|No| Decide
+    Limit -->|Yes| Error[Raise iteration-limit error]
+    Decide -->|final| Verify[Verify claims and build citations]
+    Verify --> End([AgentResponse])
 ```
 
-Each store returns its own ranked list. RRF combines ranks rather than raw
-scores, and the cross-encoder reranks the fused shortlist. The default reranker
-is `cross-encoder/ms-marco-MiniLM-L6-v2`; it loads on first use. A different
-reranker can be injected by implementing `predict(query, documents)`.
+[`AgentState`](agent/state.py) holds the question, prior observations,
+evidence keyed by chunk ID, tool-call records, attempted calls, decision
+count, and response. After each tool call, the graph validates its returned
+results, adds source evidence, records the observation, and loops back to the
+Agent node. The following model decision sees the question and accumulated
+steps.
 
-Set `POSTGRES_PASSWORD` in the environment before starting the Compose services.
+The loop rejects repeated calls using the same tool and case-insensitive query
+and is bounded to five decisions by default. If it reaches the limit before a
+final decision, it raises an error instead of returning a fabricated answer.
 
-## Day 11: Agentic RAG and active verification
+[`AnswerFinalizer`](agent/finalize.py) rejects citations to unknown chunk IDs
+and asks the model to review each claim against only the cited source chunks.
+Only supported claims are retained. Citation excerpts and metadata are built
+from retrieved chunks; if none of the claims are supported, the Agent abstains.
+Agent state is per invocation, and the Agent does not currently load
+conversation memory.
 
-`AgenticRAG` in `src/rag/agentic_rag.py` wraps the Day 10 `HybridSearcher`:
+## Conversation memory
 
-1. Retrieve and rerank passages for the current query.
-2. Ask a structured relevance judge which passage IDs help and whether the
-   evidence is sufficient.
-3. If evidence is insufficient, use the judge's rewritten query for another
-   bounded search round.
-4. Draft atomic answer claims with retrieved chunk IDs as citations.
-5. Check every claim against only its cited passages and return supported
-   claims. Abstain if retrieval is insufficient or no claims are verified.
+Memory is a separate capability exposed by `POST /memory/turns` and
+`POST /memory/recall`; the Agent does not invoke it automatically.
 
-The round limit prevents open-ended search. Unknown chunk IDs from the model
-are rejected, and returned citation excerpts and metadata are taken from the
-retrieved results rather than generated by the model.
+[`MemoryService`](memory/service.py) stores recent turns in
+[`RedisSessionStore`](stores/redis_sessions.py). At a configurable interval,
+it sends recent turns and existing session memories to the structured chat
+model to produce a summary and durable facts. The service embeds those records
+and writes them to [`PgVectorMemoryStore`](stores/pgvector_memory.py).
 
-Example, after initializing the BM25 store and connecting Qdrant:
+Recall returns recent turns from Redis and performs a semantic search over
+long-term memories in pgvector. Recent turns are scoped by user and session;
+long-term recall is scoped by user and may include memories from that user's
+other sessions.
 
-```python
-from src.rag.agentic_rag import AgenticRAG
-from src.rag.chat_models import OllamaStructuredChatModel
-from src.rag.retrieval import HybridSearcher
+## HTTP API
 
-searcher = HybridSearcher(qdrant_store, bm25_store)
-rag = AgenticRAG(
-    searcher,
-    OllamaStructuredChatModel(model="llama3.2"),
-    max_search_rounds=3,
-)
-response = await rag.answer("What is the annual leave policy?")
-print(response.answer)
-```
+| Endpoint | Responsibility |
+| --- | --- |
+| `POST /documents/ingest` | Parse, chunk, and index an uploaded document |
+| `POST /agent/answer` | Run the LangGraph tool-using Agent |
+| `POST /graph/search` | Extract question entities and retrieve graph evidence |
+| `POST /memory/turns` | Store an exchange and periodically update long-term memory |
+| `POST /memory/recall` | Return recent turns and relevant long-term memories |
 
-Swap to `OpenAIStructuredChatModel(model="gpt-4o-mini")` in the same constructor
-to use OpenAI; it requires `OPENAI_API_KEY`. Both adapters implement the
-`StructuredChatModel` protocol. The Ollama adapter sends the Pydantic JSON
-schema to Ollama's structured-output API. Implement the same protocol to
-support another provider without changing the RAG workflow.
-Ingestion records (`ParsedDocument`, `DocumentChunk`, and `IngestionResult`)
-live in `src/ingestion/models.py`; shared search, RAG, and memory contracts
-live in `src/models.py`. All prompt text and prompt-building functions live in
-`src/prompts.py`. Ingestion depends on storage protocols, not concrete Qdrant
-or PostgreSQL implementations.
-The module-level ingestion router uses `Depends(get_ingester)`, which resolves
-the configured `Ingester` from `app.state.ingester`; the application
-composition root should build and attach that service before including the
-router. Uploaded files are written to a temporary path and removed after
-ingestion.
-Tests use fake search/model adapters and do not require live database or model
-credentials.
+Routers and dependency wiring live in [`api/`](api/). Shared request and
+response contracts live in [`models.py`](models.py), and prompts and prompt
+builders live in [`prompts.py`](prompts.py). Routers return `503 Service
+Unavailable` when a required service is not configured.
 
-## Day 13: Knowledge graph retrieval
+## MCP interface
 
-Document ingestion extracts explicitly stated entities and relationships from
-each chunk using the configured structured chat model. `Neo4jGraphStore`
-persists these facts with source chunk IDs, while `GraphRetriever` turns
-question entities into a separate graph search and returns source chunks as
-evidence. Graph retrieval intentionally remains independent from
-`HybridSearcher`; the `Agent` chooses graph search and RAG as separate
-capabilities.
+[`mcp/server.py`](mcp/server.py) exposes the Agent to local MCP-compatible
+hosts over stdio. Its `answer_question` tool delegates to the existing
+`Agent.answer` service and returns the structured answer, citations, tool
+calls, and abstention status. It does not duplicate Agent orchestration or
+expose the underlying stores.
 
-Configure `NEO4J_URI`, `NEO4J_USER`, and `NEO4J_PASSWORD`. The Compose service
-uses the same credentials and persists data in `neo4j_data`. The graph API is
-`POST /graph/search` with a `question` and optional result `limit`. Ingestion
-requires an available structured chat model to extract graph facts.
-
-## Agent orchestration
-
-`Agent` is the entry point at `POST /agent/answer` and uses a LangGraph
-`StateGraph` ReAct runtime. The actual decorated `@tool` functions live in
-`src/agent/tools.py`: each model turn can call `hybrid_search` or
-`knowledge_graph_search`, and each tool observation is fed into the next turn.
-The loop is bounded to five model turns by default. The agent verifies final
-claims against the exact cited source chunks, rejects unknown chunk IDs, and
-abstains when no claim is supported. The existing `POST /answer` endpoint
-remains the direct Agentic RAG interface.
-
-## Running the API
-
-`src/main.py` is the composition root. It initializes Qdrant, the BM25 and
-pgvector stores, Redis, and Neo4j; wires ingestion, Agentic RAG, the Agent,
-memory, and graph retrieval; and closes their clients on
-shutdown. The API exposes `POST /documents/ingest`, `POST /answer`,
-`POST /agent/answer`, `POST /graph/search`, `POST /memory/turns`, and
-`POST /memory/recall`.
-
-The `Settings` class in `src/settings.py` loads and validates application
-configuration from environment variables and the repository `.env` file.
-Day 12 memory is an independent capability in `src/memory/service.py`.
-`POST /memory/turns` stores a user/assistant exchange in Redis and, every
-`MEMORY_SUMMARY_INTERVAL_TURNS` exchanges, asks the configured structured chat
-model to update a session summary and extract durable user facts. Those
-summaries and facts are embedded into the user-scoped PostgreSQL pgvector
-store. `POST /memory/recall` returns recent Redis turns and semantically
-relevant long-term memories for that user.
-
-Memory endpoints accept caller-supplied `user_id` and `session_id`. This is
-for the learning app only: without authentication, clients can impersonate
-other IDs, so production deployments must derive identity from authenticated
-credentials. Redis session history expires after `REDIS_SESSION_TTL_SECONDS`
-(default one week) and retains at most `MEMORY_MAX_TURNS` exchanges.
-At each summary interval, only the latest interval's turns and the existing
-long-term memories for that session are sent to the configured chat model.
-With an OpenAI chat provider, that content is sent to OpenAI; use local Ollama
-or obtain appropriate consent for sensitive deployments.
-
-The local-first defaults are Hugging Face embeddings and Ollama chat. Set
-`EMBEDDING_PROVIDER=openai` or `CHAT_PROVIDER=openai` to use OpenAI; those
-providers require `OPENAI_API_KEY`. The main configuration variables are
-`POSTGRES_DSN` (or `POSTGRES_PASSWORD`), `QDRANT_URL`, `EMBEDDING_MODEL`,
-`EMBEDDING_DIMENSION`, `CHAT_MODEL`, `OLLAMA_BASE_URL`, `REDIS_URL`,
-`REDIS_SESSION_TTL_SECONDS`, `MEMORY_MAX_TURNS`, and
-`MEMORY_SUMMARY_INTERVAL_TURNS`, `NEO4J_URI`, `NEO4J_USER`, and
-`NEO4J_PASSWORD`.
-
-Start the Qdrant, ParadeDB PostgreSQL, Redis, and Neo4j services in Compose,
-then run from the project directory:
+Run it from the `02-context-engineering` directory:
 
 ```powershell
-docker compose up -d qdrant postgres redis neo4j
-uv run uvicorn src.main:app --reload
+uv run python -m src.mcp.server
 ```
+
+The MCP server starts the same application lifespan as the API, so the model
+and data-store configuration and services must be available. The process uses
+stdio and prints no protocol output to stdout. This local transport is intended
+for trusted local clients only: the API and indexes do not yet enforce user
+identity or per-user document access. Do not expose this MCP server over HTTP
+until authentication and retrieval authorization are implemented.
+
+## Persistence and local dependencies
+
+| Service | Responsibility |
+| --- | --- |
+| PostgreSQL with ParadeDB `pg_search` | Lexical index of document chunks |
+| Qdrant | Dense vectors and chunk payloads |
+| Neo4j | Extracted entities, relationships, and source chunk evidence |
+| Redis | Bounded recent conversation turns and session counts |
+| PostgreSQL with pgvector | Long-term memory embeddings |
+
+The local data services are defined in [`compose.yml`](../../compose.yml).
+Configuration is loaded by [`Settings`](settings.py) from environment
+variables and the repository `.env` file. Chat and embedding providers can be
+local or remote; when remote providers are selected, the corresponding input
+text and prompts are sent to those providers.
+
+## Current trust and product boundaries
+
+- The API currently has no HTTP authentication or authorization layer.
+- Memory routes accept caller-supplied `user_id` and `session_id`; those
+  values do not prove identity or ownership.
+- Document and graph indexes are shared and are not filtered by tenant or
+  owner.
+- The Agent, direct RAG workflow, graph search, and memory are separate
+  services; memory is not part of the Agent's current ReAct loop.
+
+These are current implementation boundaries, not claims of production-grade
+access control or tenant isolation.
