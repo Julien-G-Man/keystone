@@ -1,8 +1,8 @@
 import pytest
 
-from src.ingestion.models import DocumentChunk, ParsedDocument
-from src.ingestion.pipeline import Ingester
-from src.stores.qdrant import QdrantStore
+from keystone.ingestion.models import DocumentChunk, ParsedDocument
+from keystone.ingestion.pipeline import Ingester
+from keystone.stores.qdrant import QdrantStore
 
 
 @pytest.mark.asyncio

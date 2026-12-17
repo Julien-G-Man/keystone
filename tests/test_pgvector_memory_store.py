@@ -3,8 +3,8 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from src.stores import pgvector_memory
-from src.stores.pgvector_memory import PgVectorMemoryStore
+from keystone.stores import pgvector_memory
+from keystone.stores.pgvector_memory import PgVectorMemoryStore
 
 
 class FakeCursor:

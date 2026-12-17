@@ -1,13 +1,13 @@
 from datetime import UTC, datetime
 
 import pytest
-from src.memory.service import MemoryService
-from src.models import (
+from keystone.memory.service import MemoryService
+from keystone.models import (
     ConversationTurn,
     LongTermMemory,
     MemoryExtraction,
 )
-from src.stores.redis_sessions import RedisSessionStore
+from keystone.stores.redis_sessions import RedisSessionStore
 
 
 class FakePipeline:

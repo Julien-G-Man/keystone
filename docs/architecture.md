@@ -71,7 +71,7 @@ PostgreSQL serves two roles: ParadeDB/`pg_search` indexes BM25 chunks, while Pos
 
 ## 4. Container and Deployment View
 
-The application has one primary Python deployment unit, `src.main:create_app`, with the following interface containers:
+The application has one primary Python deployment unit, `keystone.main:create_app`, with the following interface containers:
 
 | Component | Purpose |
 |---|---|
@@ -88,7 +88,7 @@ The MCP server and FastAPI application each create their own application lifespa
 
 ## 5. Application Composition
 
-`src/main.py` is the composition root. During startup it resolves environment settings, creates the embedding and chat providers, connects external stores, initializes schemas/indexes, and registers stateful services on `app.state`.
+`keystone/main.py` is the composition root. During startup it resolves environment settings, creates the embedding and chat providers, connects external stores, initializes schemas/indexes, and registers stateful services on `app.state`.
 
 ```mermaid
 flowchart TD
@@ -322,7 +322,7 @@ Graph nodes retain document and chunk identifiers so a graph result can be conve
 
 ## 10. Configuration
 
-Configuration is centralized in `src/settings.py` and loaded from environment variables and `.env`.
+Configuration is centralized in `keystone/settings.py` and loaded from environment variables and `.env`.
 
 | Area | Important settings |
 |---|---|

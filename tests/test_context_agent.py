@@ -3,9 +3,9 @@ import json
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from src.agent.agent import Agent
-from src.api.agent import router
-from src.models import (
+from keystone.agent.agent import Agent
+from keystone.api.agent import router
+from keystone.models import (
     AgentDecision,
     AgentRequest,
     AgentResponse,

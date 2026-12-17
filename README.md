@@ -152,7 +152,7 @@ Copy-Item .env.example .env
 
 Configure the required model providers and data-store connection settings in `.env`.
 
-The available settings and their defaults are defined in `src/settings.py`.
+The available settings and their defaults are defined in `keystone/settings.py`.
 
 ### Running the API
 
@@ -181,7 +181,7 @@ http://localhost:8000/docs
 Keystone exposes its Agent through an MCP server using stdio transport.
 
 ```powershell
-uv run python -m src.mcp.server
+uv run python -m keystone.mcp.server
 ```
 
 The `answer_question` tool delegates to the existing Agent service. It returns structured answers, citations, tool-call records, and abstention status.
@@ -219,7 +219,7 @@ The recall service combines recent conversation history with semantically releva
 
 ```text
 Keystone/
-├── src/
+├── keystone/
 │   ├── agent/              # Agent runtime, tools and answer finalization
 │   ├── api/                # FastAPI routes and dependencies
 │   ├── ingestion/          # Parsing, chunking and ingestion pipeline

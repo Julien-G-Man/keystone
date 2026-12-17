@@ -2,8 +2,8 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from src.ingestion.models import IngestionResult
-from src.api.ingestion import router
+from keystone.ingestion.models import IngestionResult
+from keystone.api.ingestion import router
 
 
 def test_upload_route_injects_ingester_and_cleans_temporary_upload():

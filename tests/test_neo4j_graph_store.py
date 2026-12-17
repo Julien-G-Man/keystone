@@ -1,12 +1,12 @@
 import pytest
 
-from src.ingestion.models import DocumentChunk
-from src.models import (
+from keystone.ingestion.models import DocumentChunk
+from keystone.models import (
     GraphEntity,
     GraphExtraction,
     GraphRelationship,
 )
-from src.stores.neo4j_graph import Neo4jGraphStore
+from keystone.stores.neo4j_graph import Neo4jGraphStore
 
 
 class FakeResult:
@@ -61,7 +61,7 @@ async def test_upsert_replaces_existing_chunk_provenance_and_uses_safe_relation_
 ):
     driver = FakeDriver()
     monkeypatch.setattr(
-        "src.stores.neo4j_graph.AsyncGraphDatabase.driver",
+        "keystone.stores.neo4j_graph.AsyncGraphDatabase.driver",
         lambda *args, **kwargs: driver,
     )
     store = Neo4jGraphStore("bolt://localhost:7687", "neo4j", "password")
@@ -110,7 +110,7 @@ async def test_search_returns_source_chunk_provenance_and_normalizes_entities(
         }
     ]
     monkeypatch.setattr(
-        "src.stores.neo4j_graph.AsyncGraphDatabase.driver",
+        "keystone.stores.neo4j_graph.AsyncGraphDatabase.driver",
         lambda *args, **kwargs: driver,
     )
     store = Neo4jGraphStore("bolt://localhost:7687", "neo4j", "password")
@@ -134,7 +134,7 @@ async def test_search_returns_source_chunk_provenance_and_normalizes_entities(
 async def test_search_rejects_non_positive_result_limit(monkeypatch):
     driver = FakeDriver()
     monkeypatch.setattr(
-        "src.stores.neo4j_graph.AsyncGraphDatabase.driver",
+        "keystone.stores.neo4j_graph.AsyncGraphDatabase.driver",
         lambda *args, **kwargs: driver,
     )
     store = Neo4jGraphStore("bolt://localhost:7687", "neo4j", "password")

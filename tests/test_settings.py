@@ -2,7 +2,7 @@ import pytest
 from psycopg.conninfo import conninfo_to_dict
 from pydantic import SecretStr, ValidationError
 
-from src.settings import Settings
+from keystone.settings import Settings
 
 
 def test_settings_load_environment_values(monkeypatch):

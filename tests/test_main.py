@@ -1,9 +1,9 @@
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from src import main
-from src.models import AgenticRAGResponse
-from src.settings import Settings
+from keystone import main
+from keystone.models import AgenticRAGResponse
+from keystone.settings import Settings
 
 
 def test_app_composes_services_and_serves_answer_route(monkeypatch):

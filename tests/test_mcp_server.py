@@ -5,9 +5,9 @@ from typing import cast
 import pytest
 from mcp import Client
 from mcp.server import MCPServer
-from src.agent.agent import Agent
-from src.mcp.server import AgentContext, create_mcp_server
-from src.models import AgentResponse
+from keystone.agent.agent import Agent
+from keystone.mcp.server import AgentContext, create_mcp_server
+from keystone.models import AgentResponse
 
 
 class FakeAgent:

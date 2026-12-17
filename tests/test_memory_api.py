@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from src.api.memory import router
-from src.models import MemoryRecallResponse, MemoryTurnResponse
+from keystone.api.memory import router
+from keystone.models import MemoryRecallResponse, MemoryTurnResponse
 
 
 def test_memory_routes_delegate_to_injected_service():

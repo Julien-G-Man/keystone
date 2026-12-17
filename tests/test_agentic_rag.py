@@ -1,15 +1,15 @@
 from types import SimpleNamespace
 
 import pytest
-from src.models import (
+from keystone.models import (
     AnswerClaim,
     ClaimDraft,
     ClaimReview,
     RelevanceAssessment,
     SearchResult,
 )
-from src.rag.agentic_rag import AgenticRAG
-from src.rag.chat_models import OllamaStructuredChatModel, OpenAIStructuredChatModel
+from keystone.rag.agentic_rag import AgenticRAG
+from keystone.rag.chat_models import OllamaStructuredChatModel, OpenAIStructuredChatModel
 
 
 class FakeSearcher:

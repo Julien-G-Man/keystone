@@ -3,12 +3,12 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from src.api.graph import router
-from src.ingestion.models import DocumentChunk, ParsedDocument
-from src.ingestion.pipeline import Ingester
-from src.knowledge_graph.indexer import KnowledgeGraphIndexer
-from src.knowledge_graph.retrieval import GraphRetriever
-from src.models import (
+from keystone.api.graph import router
+from keystone.ingestion.models import DocumentChunk, ParsedDocument
+from keystone.ingestion.pipeline import Ingester
+from keystone.knowledge_graph.indexer import KnowledgeGraphIndexer
+from keystone.knowledge_graph.retrieval import GraphRetriever
+from keystone.models import (
     GraphEntity,
     GraphExtraction,
     GraphQueryEntities,
