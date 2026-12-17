@@ -432,7 +432,7 @@ flowchart LR
     Runner[GitHub-hosted Ubuntu runner]
     Python[Python 3.11 and uv]
     Install[uv sync --locked --group dev]
-    Pytest[uv run pytest]
+    Pytest[uv run --locked pytest]
     Result[Workflow check result]
 
     Event --> Runner --> Python --> Install --> Pytest --> Result
@@ -443,7 +443,7 @@ The workflow:
 1. Runs on pushes, pull requests, and manual `workflow_dispatch`.
 2. Uses a GitHub-hosted Ubuntu runner with Python 3.11.
 3. Installs the exact dependency versions recorded in `uv.lock`, including the development test dependencies.
-4. Executes the complete pytest suite.
+4. Executes the complete pytest suite without changing the locked dependency resolution.
 5. Reports success or failure as a workflow check on the triggering commit or pull request.
 
 The job uses only the default read-only repository-content permission and does not require application secrets. The current unit and component tests mock external stores and model providers, so the CI job does not need PostgreSQL, Qdrant, Neo4j, Redis, or model-provider credentials. To make this check a merge requirement, configure the repository's branch protection or ruleset to require the `Python 3.11 tests` check.

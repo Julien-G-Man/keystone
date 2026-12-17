@@ -56,3 +56,6 @@ datasets/
 # Temporary files
 tmp/
 temp/
+
+# Added by ggshield
+.cache_ggshield

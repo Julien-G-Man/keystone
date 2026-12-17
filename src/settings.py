@@ -14,7 +14,7 @@ class Settings(BaseModel):
     postgres_password: SecretStr | None = None
     postgres_host: str = "localhost"
     postgres_port: int = Field(default=5432, gt=0)
-    postgres_database: str = "agentic_db"
+    postgres_database: str = "keystone_db"
     postgres_user: str = "admin"
 
     qdrant_url: str = "http://localhost:6333"
@@ -55,7 +55,7 @@ class Settings(BaseModel):
             ),
             postgres_host=os.getenv("POSTGRES_HOST", "localhost"),
             postgres_port=int(os.getenv("POSTGRES_PORT", "5432")),
-            postgres_database=os.getenv("POSTGRES_DB", "agentic_db"),
+            postgres_database=os.getenv("POSTGRES_DB", "keystone_db"),
             postgres_user=os.getenv("POSTGRES_USER", "admin"),
             qdrant_url=os.getenv("QDRANT_URL", "http://localhost:6333"),
             qdrant_collection=os.getenv("QDRANT_COLLECTION", "knowledge_base"),

@@ -40,6 +40,7 @@ def test_settings_build_postgres_connection_string_from_password():
     connection_details = conninfo_to_dict(settings.postgres_connection_string())
 
     assert connection_details["host"] == "postgres"
+    assert connection_details["dbname"] == "keystone_db"
     assert connection_details["password"] == "p@ss word"
 
 
