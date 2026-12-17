@@ -233,6 +233,27 @@ response contracts live in [`models.py`](models.py), and prompts and prompt
 builders live in [`prompts.py`](prompts.py). Routers return `503 Service
 Unavailable` when a required service is not configured.
 
+## MCP interface
+
+[`mcp/server.py`](mcp/server.py) exposes the Agent to local MCP-compatible
+hosts over stdio. Its `answer_question` tool delegates to the existing
+`Agent.answer` service and returns the structured answer, citations, tool
+calls, and abstention status. It does not duplicate Agent orchestration or
+expose the underlying stores.
+
+Run it from the `02-context-engineering` directory:
+
+```powershell
+uv run python -m src.mcp.server
+```
+
+The MCP server starts the same application lifespan as the API, so the model
+and data-store configuration and services must be available. The process uses
+stdio and prints no protocol output to stdout. This local transport is intended
+for trusted local clients only: the API and indexes do not yet enforce user
+identity or per-user document access. Do not expose this MCP server over HTTP
+until authentication and retrieval authorization are implemented.
+
 ## Persistence and local dependencies
 
 | Service | Responsibility |
