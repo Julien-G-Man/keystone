@@ -21,55 +21,7 @@ It also provides a separate memory service for storing recent conversation turns
 
 ## Architecture
 
-```mermaid
-flowchart TD
-    Client[Client / AI Agent]
-
-    subgraph Interface
-        API[FastAPI]
-        MCP[MCP Server]
-    end
-
-    subgraph Core["Keystone Core"]
-        Ingestion[Document Ingestion]
-        Retrieval[Hybrid Retrieval]
-        Graph[Knowledge Graph Retrieval]
-        Agent[Agent Runtime]
-        Memory[Memory Service]
-    end
-
-    subgraph Storage
-        Postgres[(PostgreSQL / ParadeDB)]
-        Qdrant[(Qdrant)]
-        Neo4j[(Neo4j)]
-        Redis[(Redis)]
-        PgVector[(pgvector)]
-    end
-
-    Client --> API
-    Client --> MCP
-
-    API --> Ingestion
-    API --> Agent
-    API --> Graph
-    API --> Memory
-
-    MCP --> Agent
-
-    Ingestion --> Postgres
-    Ingestion --> Qdrant
-    Ingestion --> Graph
-    Graph --> Neo4j
-
-    Agent --> Retrieval
-    Agent --> Graph
-
-    Retrieval --> Postgres
-    Retrieval --> Qdrant
-
-    Memory --> Redis
-    Memory --> PgVector
-```
+![Keystone system overview. Documents are parsed with Docling, chunked (structural, recursive or semantic), embedded, and run through graph extraction, then written to ParadeDB (BM25), Qdrant (vectors) and Neo4j (knowledge graph). A question arrives through FastAPI or MCP. The LangGraph agent queries hybrid search (BM25 and vector in parallel, fused with RRF, cross-encoder reranked) and graph search for up to five decisions. The answer finalizer checks every citation and claim, and returns a verified answer with citations or abstains. A separate memory service uses Redis for recent turns and pgvector for session summaries and facts.](docs/img/architecture.png)
 
 ### Retrieval pipeline
 
